@@ -11,7 +11,8 @@
   # 往回翻到端點回空（重試 3 次確認）為止；可中斷續跑；未收盤最新一根排除。
   .venv/bin/python scripts/backfill_klines.py backfill --symbols BTC-USDT,ETH-USDT --intervals 4h,1m
 
-端點語意（2026-12-02 實測）：v3 klines 帶 endTime 時回傳「≤ endTime 的最後 limit 根」，新到舊；
+端點語意（2026-12-02 實測）：v3 klines 帶 endTime 時**只回傳 [endTime − limit×週期, endTime] 窗口內**的 K，新到舊；
+窗口落在休市缺口內就回空（即使更早有資料）→ 回補與 probe 都會往回跳最多 10 天才認定到底。limit 上限 1440。
 單帶 startTime 時只回 startTime 之後的一小段；超出保留範圍回空陣列。
 probe 把「endTime=t, limit=5 是否非空」當作單調函數做二分搜尋（limit=1 有少回一根的怪癖）。前提是保留範圍內沒有大段空洞；
 找到邊界後會在邊界後 +1 天、+30 天各抽查一次，抽查失敗就標 monotonic_check=false，不假裝準確。
@@ -37,17 +38,33 @@ DAY = 86_400_000
 FLOOR_MS = int(datetime(2016, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 
 
+MAX_LIMIT = 1440          # 實測 limit 上限（>1440 回 code 109400）
+GAP_TOLERANCE_MS = 10 * DAY  # 空窗口最多往回跳這麼遠才認定「到底」（美股永續早期有週末/假日休市）
+
+
+def _window_has_data(c: Client, sym: str, itv: str, t: int) -> int | None:
+    """實測（2026-12-02）：klines 只回傳 [endTime − limit×週期, endTime] 窗口內的 K。
+    窗口落在休市缺口內即回空——即使更早有資料。故空窗口要往回跳到 GAP_TOLERANCE_MS 才算沒資料。
+    回傳窗口內（≤t）最新一根的時間，沒有則 None。另濾掉 time > t 的列（endTime 早於最舊一根時仍回那根的怪癖）。"""
+    win = MAX_LIMIT * INTERVAL_MS[itv]
+    end = t
+    while end > t - GAP_TOLERANCE_MS - win:
+        page = [k for k in c.klines(sym, itv, end_ms=end, limit=MAX_LIMIT) if int(k["time"]) <= end]
+        if page:
+            return int(page[-1]["time"])
+        end -= win
+    return None
+
+
 def _exists_at_or_before(c: Client, sym: str, itv: str, t: int) -> bool:
-    # 實測怪癖：endTime + limit=1 會少回一根（endTime=now、limit=1 回 0 根；limit=2 回 1 根），故用 limit=5。
-    # 另一怪癖：endTime 落在最舊一根之前（數小時內）時，端點仍回傳那根 → 濾掉 time > t 的列。
-    return any(int(k["time"]) <= t for k in c.klines(sym, itv, end_ms=t, limit=5))
+    return _window_has_data(c, sym, itv, t) is not None
 
 
 def _earliest_in(c: Client, sym: str, itv: str, lo: int, hi: int) -> int:
     """已知 (lo, hi] 內有資料、≤lo 沒有：往回翻頁取得精確最早一根。"""
     end, earliest = hi, None
     for _ in range(5):
-        page = [k for k in c.klines(sym, itv, end_ms=end, limit=1000) if int(k["time"]) <= end]
+        page = [k for k in c.klines(sym, itv, end_ms=end, limit=MAX_LIMIT) if int(k["time"]) <= end]
         if not page:
             break
         earliest = int(page[0]["time"])
@@ -182,7 +199,7 @@ def backfill_one(sym: str, itv: str, pace_s: float, max_pages: int, checkpoint_e
             resume = meta.get("resume_end_ms") or int(existing["time"].min()) - 1
             segments.append((resume, None))
 
-    frames, pages, stop_reason, hits_seen = [], 0, "max_pages", 0
+    frames, pages, stop_reason, hits_seen, gap_hops_total = [], 0, "max_pages", 0, 0
     floor_reached = bool(meta.get("reached_floor"))
     resume_end = meta.get("resume_end_ms")
     try:
@@ -192,7 +209,16 @@ def backfill_one(sym: str, itv: str, pace_s: float, max_pages: int, checkpoint_e
                 def fetch():
                     # 實測怪癖：endTime 落在最舊一根之前時，端點仍回傳那根（time > endTime）。
                     # 濾掉 > endTime 的列；濾完為空即視為到底，避免原地打轉。
-                    pg = c.klines(sym, itv, end_ms=end, limit=1000)
+                    # 網路層錯誤（DNS/連線，2026-12-02 本機實際發生約 2 分鐘）：等 60s 再試，最多 10 次。
+                    for outage in range(11):
+                        try:
+                            pg = c.klines(sym, itv, end_ms=end, limit=MAX_LIMIT)
+                            break
+                        except BingXAPIError as exc:
+                            if exc.code is not None or exc.http_status is not None or outage == 10:
+                                raise
+                            log("warning", f"{sym} {itv}: 網路錯誤，60s 後重試（{outage + 1}/10）：{exc}")
+                            time.sleep(60)
                     return [k for k in pg if end is None or int(k["time"]) <= end]
                 page = fetch()
                 pages += 1
@@ -202,13 +228,26 @@ def backfill_one(sym: str, itv: str, pace_s: float, max_pages: int, checkpoint_e
                     page = fetch()
                     retries += 1
                     pages += 1
+                # 仍為空：可能是窗口落在休市缺口內（端點只回 [end − limit×週期, end]）。往回跳過缺口再試。
+                hops = 0
+                win = MAX_LIMIT * step
+                while not page and end is not None and hops * win < GAP_TOLERANCE_MS:
+                    end -= win
+                    hops += 1
+                    page = fetch()
+                    pages += 1
+                if page and hops:
+                    gap_hops_total += hops
+                    log("info", f"{sym} {itv}: 跳過休市缺口 {hops} 個窗口，續於 {ms_to_iso(int(page[-1]['time']))}")
                 if c.rate_limit_hits > hits_seen:
                     hits_seen = c.rate_limit_hits
                     c.min_interval_s = min(3.0, c.min_interval_s + 0.25)
                     log("warning", f"{sym} {itv}: 限流 {hits_seen} 次，請求間隔調為 {c.min_interval_s:.2f}s")
                 if not page:
                     if stop_at is None:
-                        floor_reached, stop_reason = True, f"endpoint_exhausted(confirmed_after_{retries}_retries)"
+                        floor_reached = True
+                        stop_reason = (f"endpoint_exhausted(confirmed_after_{retries}_retries,"
+                                       f"_no_data_within_{GAP_TOLERANCE_MS // DAY}d_before)")
                         resume_end = None
                     break
                 fetched = int(utcnow().timestamp() * 1000)
@@ -240,7 +279,7 @@ def backfill_one(sym: str, itv: str, pace_s: float, max_pages: int, checkpoint_e
         "latest_utc": ms_to_iso(df["time"].max()) if len(df) else None,
         "reached_floor": floor_reached, "resume_end_ms": resume_end,
         "last_run_utc": iso(utcnow()), "last_run_pages": pages, "last_stop_reason": stop_reason,
-        "rate_limit_hits": c.rate_limit_hits, "n_gaps": int(len(gaps)),
+        "rate_limit_hits": c.rate_limit_hits, "gap_window_hops": gap_hops_total, "n_gaps": int(len(gaps)),
         "missing_bars_total": int(((gaps / step) - 1).sum()) if len(gaps) else 0,
         "largest_gap_bars": int(gaps.max() / step - 1) if len(gaps) else 0,
         "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）",

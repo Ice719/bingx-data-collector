@@ -1,0 +1,17 @@
+{
+ "symbol": "NCSINASDAQ1002USD-USDT",
+ "interval": "4h",
+ "rows": 1916,
+ "earliest_utc": "2025-11-26T08:00:00.000Z",
+ "latest_utc": "2026-12-02T00:00:00.000Z",
+ "reached_floor": true,
+ "resume_end_ms": null,
+ "last_run_utc": "2026-12-02T07:43:13.501Z",
+ "last_run_pages": 7,
+ "last_stop_reason": "endpoint_exhausted(confirmed_after_3_retries)",
+ "rate_limit_hits": 0,
+ "n_gaps": 29,
+ "missing_bars_total": 309,
+ "largest_gap_bars": 13,
+ "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）"
+}

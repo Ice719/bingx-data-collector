@@ -1,0 +1,17 @@
+{
+ "resume_end_ms": null,
+ "reached_floor": true,
+ "symbol": "BTC-USDT",
+ "interval": "4h",
+ "rows": 8999,
+ "earliest_utc": "2022-10-24T08:00:00.000Z",
+ "latest_utc": "2026-12-02T00:00:00.000Z",
+ "last_run_utc": "2026-12-02T07:42:10.511Z",
+ "last_run_pages": 1,
+ "last_stop_reason": "max_pages",
+ "rate_limit_hits": 0,
+ "n_gaps": 0,
+ "missing_bars_total": 0,
+ "largest_gap_bars": 0,
+ "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）"
+}

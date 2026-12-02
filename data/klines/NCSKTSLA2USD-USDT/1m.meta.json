@@ -1,0 +1,19 @@
+{
+ "resume_end_ms": null,
+ "reached_floor": true,
+ "symbol": "NCSKTSLA2USD-USDT",
+ "interval": "1m",
+ "rows": 460046,
+ "earliest_utc": "2025-12-01T01:00:00.000Z",
+ "latest_utc": "2026-12-02T10:12:00.000Z",
+ "last_run_utc": "2026-12-02T10:19:16.151Z",
+ "last_run_pages": 164,
+ "last_stop_reason": "endpoint_exhausted(confirmed_after_3_retries,_no_data_within_10d_before)",
+ "rate_limit_hits": 3,
+ "n_gaps": 36,
+ "missing_bars_total": 67547,
+ "largest_gap_bars": 5369,
+ "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）",
+ "reset_note": "2026-12-02: previous floor was false (gap-window empty page); reset to resume past it",
+ "gap_window_hops": 28
+}

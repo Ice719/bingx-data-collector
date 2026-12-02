@@ -1,0 +1,17 @@
+{
+ "symbol": "SOL-USDT",
+ "interval": "1m",
+ "rows": 528065,
+ "earliest_utc": "2025-11-30T16:00:00.000Z",
+ "latest_utc": "2026-12-02T09:04:00.000Z",
+ "reached_floor": true,
+ "resume_end_ms": null,
+ "last_run_utc": "2026-12-02T09:17:45.406Z",
+ "last_run_pages": 533,
+ "last_stop_reason": "endpoint_exhausted(confirmed_after_3_retries)",
+ "rate_limit_hits": 5,
+ "n_gaps": 0,
+ "missing_bars_total": 0,
+ "largest_gap_bars": 0,
+ "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）"
+}

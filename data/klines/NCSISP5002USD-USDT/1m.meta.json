@@ -1,0 +1,19 @@
+{
+ "symbol": "NCSISP5002USD-USDT",
+ "interval": "1m",
+ "rows": 444965,
+ "earliest_utc": "2025-11-30T23:00:00.000Z",
+ "latest_utc": "2026-12-02T09:52:00.000Z",
+ "reached_floor": true,
+ "resume_end_ms": null,
+ "last_run_utc": "2026-12-02T10:04:37.747Z",
+ "last_run_pages": 303,
+ "last_stop_reason": "endpoint_exhausted(confirmed_after_3_retries,_no_data_within_10d_before)",
+ "rate_limit_hits": 6,
+ "n_gaps": 62,
+ "missing_bars_total": 82728,
+ "largest_gap_bars": 3406,
+ "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）",
+ "reset_note": "2026-12-02: previous floor was false (gap-window empty page); reset to resume past it",
+ "gap_window_hops": 53
+}

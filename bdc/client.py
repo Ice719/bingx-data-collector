@@ -27,6 +27,8 @@ import urllib.request
 BASE_URL = "https://open-api.bingx.com"
 DEMO_BASE_URL = "https://open-api-vst.bingx.com"
 USER_AGENT = "bingx-data-collector/0.1 (public market data; read-only)"
+# 實測 2026-12-02：連續打 klines 約 1 分鐘後回 HTTP 200 + code=100410 msg='请稍后重试'（限流），需退避重試。
+RATE_LIMIT_CODES = {100410}
 
 
 class BingXAPIError(RuntimeError):
@@ -89,7 +91,7 @@ class Client:
         return data
 
     def get(self, path: str, params: dict | None = None, *, empty_ok: bool = False):
-        """重試只針對網路/5xx/429；業務錯誤（code≠0）直接拋。"""
+        """重試只針對網路/5xx/429/限流碼（100410）；其他業務錯誤（code≠0）直接拋。"""
         params = params or {}
         last: BingXAPIError | None = None
         for attempt in range(self.retries + 1):
@@ -97,10 +99,11 @@ class Client:
                 return self._once(path, params, empty_ok)
             except BingXAPIError as exc:
                 last = exc
-                transient = exc.http_status is None or exc.http_status >= 500 or exc.http_status == 429
-                if exc.code is not None or not transient or attempt == self.retries:
+                rate_limited = exc.code in RATE_LIMIT_CODES or exc.http_status == 429
+                transient = rate_limited or (exc.code is None and (exc.http_status is None or exc.http_status >= 500))
+                if not transient or attempt == self.retries:
                     raise
-                time.sleep(1.5 * (attempt + 1))
+                time.sleep((5.0 if rate_limited else 1.5) * (2 ** attempt))
         raise last  # pragma: no cover
 
     # -- 端點 --------------------------------------------------------------

@@ -91,7 +91,7 @@ def probe_one(c: Client, sym: str, itv: str) -> dict:
 
 
 def cmd_probe(a) -> int:
-    c = Client(min_interval_s=a.pace_s)
+    c = Client(min_interval_s=a.pace_s, retries=4)
     out = DATA / "klines" / "_depth_probe" / f"{utcnow():%Y-%m-%d}.jsonl"
     fails = 0
     for sym in a.symbols.split(","):
@@ -171,7 +171,7 @@ def cmd_backfill(a) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pace-s", type=float, default=0.5)
+    ap.add_argument("--pace-s", type=float, default=1.0)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("probe")
     p.add_argument("--symbols", default="BTC-USDT,ETH-USDT,SOL-USDT")

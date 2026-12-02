@@ -1,0 +1,3 @@
+# 只有手動跑的 scripts/backfill_klines.py（parquet 輸出）需要；排程收集器只用標準庫。
+pandas>=2.2
+pyarrow>=15

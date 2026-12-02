@@ -12,6 +12,10 @@ on:
         description: "立即開始（不等 09:20 ET）"
         type: boolean
         default: true
+      simulate_failure:
+        description: "故障演練：打到不存在的主機"
+        type: boolean
+        default: false
       duration_min:
         description: "錄製分鐘數"
         type: string
@@ -30,10 +34,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Record book
         id: collect
-        continue-on-error: true
         env:
           BDC_SCHEDULE: ${{ github.event.schedule }}
           GITHUB_TOKEN: ${{ github.token }}
+          BDC_BASE_URL: ${{ inputs.simulate_failure && 'https://open-api.bingx.invalid' || '' }}
+          BDC_SIMULATED: ${{ inputs.simulate_failure && '1' || '' }}
           BDC_COMMIT: "1"
         run: |
           ARGS="--duration-min ${{ inputs.duration_min || '90' }}"
@@ -45,8 +50,3 @@ jobs:
         if: always()
         run: |
           bash scripts/commit_push.sh "data(book): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
-      - name: Surface collector failure
-        if: steps.collect.outcome == 'failure'
-        run: |
-          echo "::error::us_open_book reported failures or missed window; see data/book/_sessions.jsonl"
-          exit 1

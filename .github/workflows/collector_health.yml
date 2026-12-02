@@ -1,0 +1,39 @@
+name: collector-health
+# 每日一次：資料流新鮮度、24h 錯誤率、崩潰次數。整個 repo 只有這裡會亮紅燈 / 寄告警信。
+# 17:10 UTC = EST 下美股盤口錄製（至 15:50 UTC）結束並 commit 之後。
+on:
+  schedule:
+    - cron: "10 17 * * *"
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: "演練：以此 ISO 時刻為現在判定（例 2026-12-10T00:00:00Z）；留空 = 真實檢查"
+        type: string
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: collector-health
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Health check
+        id: health
+        continue-on-error: true
+        env:
+          AS_OF: ${{ inputs.as_of }}
+        run: |
+          if [ -n "$AS_OF" ]; then python3 collectors/health.py --as-of "$AS_OF"; else python3 collectors/health.py; fi
+      - name: Commit report
+        if: always() && inputs.as_of == ''
+        run: |
+          bash scripts/commit_push.sh "data(health): run ${{ github.run_id }} [${{ steps.health.outcome }}]"
+      - name: Fail on unhealthy collectors
+        if: steps.health.outcome == 'failure'
+        run: |
+          echo "::error::collector-health found failing checks; see job summary and data/_health/"
+          exit 1

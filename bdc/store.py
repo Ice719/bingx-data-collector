@@ -105,6 +105,7 @@ class RunMeta:
             "run_id": self.run_id,
             "degraded": bool(reasons),
             "degraded_reasons": reasons,
+            "simulated": simulated(),
         }
 
     def write_run_log(self, summary: dict) -> Path:
@@ -123,3 +124,37 @@ def log(level: str, msg: str) -> None:
     """GitHub Actions 註解格式；本地亦可讀。"""
     prefix = {"error": "::error::", "warning": "::warning::"}.get(level, "")
     print(f"{prefix}[{iso(utcnow())}] {msg}", flush=True)
+
+
+# --- 告警重構（2026-12-02）：失敗活在資料裡，收集器一律 exit 0；紅燈只由 collector-health 每日判定 ---
+
+def simulated() -> bool:
+    """故障演練旗標（workflow_dispatch 的 simulate_failure）。health 計算錯誤率時排除這些列。"""
+    return os.environ.get("BDC_SIMULATED") == "1"
+
+
+def record_errors(collector: str, rows: list[dict]) -> None:
+    """失敗列另寫一份到 data/_errors/{collector}/{YYYY-MM}.jsonl（資料檔本身也有 ok=false 列），方便 health 統計。"""
+    if not rows:
+        return
+    now = utcnow()
+    append_jsonl(DATA / "_errors" / collector / f"{now:%Y-%m}.jsonl", [{
+        "v": 1, "collector": collector, "recorded_utc": iso(now), "simulated": simulated(),
+        "run_id": os.environ.get("GITHUB_RUN_ID"), **r} for r in rows])
+
+
+def run_guarded(collector: str, fn) -> int:
+    """收集器入口包裝：抓取失敗本來就寫進資料；連程式本身崩潰也記成 kind=crash 後 exit 0。
+    收集器「壞了」的判定交給 collector-health（看新鮮度與錯誤率），避免每 5 分鐘一封告警信。"""
+    import traceback
+    try:
+        fn()
+    except Exception as exc:  # noqa: BLE001
+        tb = traceback.format_exc()[-2000:]
+        log("warning", f"{collector} 崩潰（已記錄，exit 0）：{exc!r}")
+        print(tb, flush=True)
+        try:
+            record_errors(collector, [{"kind": "crash", "error": {"msg": repr(exc)[:500], "traceback": tb}}])
+        except Exception:  # noqa: BLE001
+            pass
+    return 0

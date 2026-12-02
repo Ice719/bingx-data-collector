@@ -19,12 +19,13 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE_URL = "https://open-api.bingx.com"
+BASE_URL = os.environ.get("BDC_BASE_URL") or "https://open-api.bingx.com"  # 覆寫僅供故障模擬
 DEMO_BASE_URL = "https://open-api-vst.bingx.com"
 USER_AGENT = "bingx-data-collector/0.1 (public market data; read-only)"
 # 實測 2026-12-02：連續打 klines 約 1 分鐘後回 HTTP 200 + code=100410 msg='请稍后重试'（限流），需退避重試。
@@ -52,6 +53,7 @@ class Client:
         self.min_interval_s = min_interval_s
         self.retries = retries
         self._last = 0.0
+        self.rate_limit_hits = 0  # 呼叫端可據此自適應放慢
 
     # -- 底層 --------------------------------------------------------------
     def _pace(self) -> None:
@@ -101,6 +103,8 @@ class Client:
                 last = exc
                 rate_limited = exc.code in RATE_LIMIT_CODES or exc.http_status == 429
                 transient = rate_limited or (exc.code is None and (exc.http_status is None or exc.http_status >= 500))
+                if rate_limited:
+                    self.rate_limit_hits += 1
                 if not transient or attempt == self.retries:
                     raise
                 time.sleep((5.0 if rate_limited else 1.5) * (2 ** attempt))
@@ -144,6 +148,18 @@ class Client:
         if not isinstance(bt, dict) or "bid_price" not in bt:
             raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
         return bt
+
+    def depth(self, symbol: str, limit: int = 10) -> dict:
+        """前 limit 檔盤口。回傳 {"T": ms, "bids": [[px, qty], ...], "asks": [...]}，價與量已轉 float。
+
+        實測 2026-12-02：limit=10 合法；bids 由高到低、asks 由低到高；qty 為標的單位（名目 = px × qty）。
+        """
+        path = "/openApi/swap/v2/quote/depth"
+        data = self.get(path, {"symbol": symbol, "limit": limit})
+        if not isinstance(data, dict) or "bids" not in data or "asks" not in data:
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        conv = lambda side: [[float(p), float(q)] for p, q in side]  # noqa: E731
+        return {"T": data.get("T"), "bids": conv(data["bids"]), "asks": conv(data["asks"])}
 
     def klines(self, symbol: str, interval: str, *, start_ms: int | None = None,
                end_ms: int | None = None, limit: int = 1000) -> list[dict]:

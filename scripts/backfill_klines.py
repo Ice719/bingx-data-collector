@@ -7,8 +7,9 @@
   # V9 下半：demo 環境（VST）合約清單 vs 正式環境，寫 data/klines/_depth_probe/demo_contracts_{日期}.json
   python3 scripts/backfill_klines.py demo-contracts
 
-  # 回補：往回翻頁到 --since 或交易所沒有更舊資料為止 → data/klines/{symbol}/{interval}.jsonl（以 time 去重 append）
-  python3 scripts/backfill_klines.py backfill --symbol BTC-USDT --interval 4h [--since 2024-01-01]
+  # 全深度回補（需 requirements-backfill.txt：pandas+pyarrow）→ data/klines/{symbol}/{interval}.parquet + .meta.json
+  # 往回翻到端點回空（重試 3 次確認）為止；可中斷續跑；未收盤最新一根排除。
+  .venv/bin/python scripts/backfill_klines.py backfill --symbols BTC-USDT,ETH-USDT --intervals 4h,1m
 
 端點語意（2026-12-02 實測）：v3 klines 帶 endTime 時回傳「≤ endTime 的最後 limit 根」，新到舊；
 單帶 startTime 時只回 startTime 之後的一小段；超出保留範圍回空陣列。
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,14 +39,15 @@ FLOOR_MS = int(datetime(2016, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 
 def _exists_at_or_before(c: Client, sym: str, itv: str, t: int) -> bool:
     # 實測怪癖：endTime + limit=1 會少回一根（endTime=now、limit=1 回 0 根；limit=2 回 1 根），故用 limit=5。
-    return bool(c.klines(sym, itv, end_ms=t, limit=5))
+    # 另一怪癖：endTime 落在最舊一根之前（數小時內）時，端點仍回傳那根 → 濾掉 time > t 的列。
+    return any(int(k["time"]) <= t for k in c.klines(sym, itv, end_ms=t, limit=5))
 
 
 def _earliest_in(c: Client, sym: str, itv: str, lo: int, hi: int) -> int:
     """已知 (lo, hi] 內有資料、≤lo 沒有：往回翻頁取得精確最早一根。"""
     end, earliest = hi, None
     for _ in range(5):
-        page = c.klines(sym, itv, end_ms=end, limit=1000)
+        page = [k for k in c.klines(sym, itv, end_ms=end, limit=1000) if int(k["time"]) <= end]
         if not page:
             break
         earliest = int(page[0]["time"])
@@ -92,7 +95,7 @@ def probe_one(c: Client, sym: str, itv: str) -> dict:
 
 def cmd_probe(a) -> int:
     c = Client(min_interval_s=a.pace_s, retries=4)
-    out = DATA / "klines" / "_depth_probe" / f"{utcnow():%Y-%m-%d}.jsonl"
+    out = Path(a.out) if a.out else DATA / "klines" / "_depth_probe" / f"{utcnow():%Y-%m-%d}.jsonl"
     fails = 0
     for sym in a.symbols.split(","):
         for itv in a.intervals.split(","):
@@ -132,41 +135,130 @@ def cmd_demo_contracts(a) -> int:
     return 0 if "demo_error" not in rec and "prod_error" not in rec else 1
 
 
-def cmd_backfill(a) -> int:
-    c = Client(min_interval_s=a.pace_s)
-    path = DATA / "klines" / a.symbol / f"{a.interval}.jsonl"
-    known = {int(r["time"]) for r in read_jsonl(path)}
-    since = int(datetime.fromisoformat(a.since).replace(tzinfo=timezone.utc).timestamp() * 1000) if a.since else None
-    end = None
-    added = pages = 0
-    reason = "max_pages"
+def _load_parquet(path: Path):
+    import pandas as pd
+    if path.exists():
+        return pd.read_parquet(path)
+    return pd.DataFrame(columns=["time", "open", "high", "low", "close", "volume", "fetched_ms"])
+
+
+def _write_parquet(path: Path, frames: list, existing):
+    """合併、去重（同 time 保留先抓到的）、排序後原子寫入。"""
+    import pandas as pd
+    df = pd.concat([existing, *frames], ignore_index=True) if frames else existing
+    df = df.astype({"time": "int64", "open": "float64", "high": "float64", "low": "float64",
+                    "close": "float64", "volume": "float64", "fetched_ms": "int64"})
+    df = df.drop_duplicates("time", keep="first").sort_values("time").reset_index(drop=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".parquet.tmp")
+    df.to_parquet(tmp, index=False, compression="zstd")
+    tmp.replace(path)
+    return df
+
+
+def backfill_one(sym: str, itv: str, pace_s: float, max_pages: int, checkpoint_every: int = 25) -> dict:
+    """從最新往回翻到端點回空（重試 3 次確認）為止；可中斷續跑（meta.resume_end_ms）。
+
+    - 未收盤的最新一根丟掉（time + 週期 > 抓取時刻）。
+    - 每 checkpoint_every 頁寫一次 parquet + meta，中斷不丟進度。
+    - 遇限流（100410）時把請求間隔 +0.25s（上限 3s），自適應放慢。
+    """
+    import pandas as pd
+    step = INTERVAL_MS[itv]
+    path = DATA / "klines" / sym / f"{itv}.parquet"
+    meta_path = path.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    existing = _load_parquet(path)
+    known_max = int(existing["time"].max()) if len(existing) else None
+
+    c = Client(min_interval_s=pace_s, retries=5)
+    now = int(utcnow().timestamp() * 1000)
+    # 兩段：(1) 從現在往回補到已知最新；(2) 若上次沒到底，從 resume_end_ms 續翻到底。
+    if known_max is None:
+        segments = [(None, None)]
+    else:
+        segments = [(None, known_max)]
+        if not meta.get("reached_floor"):
+            resume = meta.get("resume_end_ms") or int(existing["time"].min()) - 1
+            segments.append((resume, None))
+
+    frames, pages, stop_reason, hits_seen = [], 0, "max_pages", 0
+    floor_reached = bool(meta.get("reached_floor"))
+    resume_end = meta.get("resume_end_ms")
     try:
-        while pages < a.max_pages:
-            page = c.klines(a.symbol, a.interval, end_ms=end, limit=1000)
-            pages += 1
-            if not page:
-                reason = "endpoint_exhausted"
-                break
-            fetched = iso(utcnow())
-            rows = [{"time": int(k["time"]), "utc": ms_to_iso(k["time"]), "open": float(k["open"]),
-                     "high": float(k["high"]), "low": float(k["low"]), "close": float(k["close"]),
-                     "volume": float(k["volume"]), "fetched_utc": fetched}
-                    for k in page if int(k["time"]) not in known]
-            known.update(r["time"] for r in rows)
-            append_jsonl(path, rows)
-            added += len(rows)
-            oldest = int(page[0]["time"])
-            if since and oldest <= since:
-                reason = "reached_since"
-                break
-            end = oldest - 1
+        for end_ms, stop_at in segments:
+            end = end_ms
+            while pages < max_pages:
+                def fetch():
+                    # 實測怪癖：endTime 落在最舊一根之前時，端點仍回傳那根（time > endTime）。
+                    # 濾掉 > endTime 的列；濾完為空即視為到底，避免原地打轉。
+                    pg = c.klines(sym, itv, end_ms=end, limit=1000)
+                    return [k for k in pg if end is None or int(k["time"]) <= end]
+                page = fetch()
+                pages += 1
+                retries = 0
+                while not page and retries < 3:
+                    time.sleep(2.0 * (retries + 1))
+                    page = fetch()
+                    retries += 1
+                    pages += 1
+                if c.rate_limit_hits > hits_seen:
+                    hits_seen = c.rate_limit_hits
+                    c.min_interval_s = min(3.0, c.min_interval_s + 0.25)
+                    log("warning", f"{sym} {itv}: 限流 {hits_seen} 次，請求間隔調為 {c.min_interval_s:.2f}s")
+                if not page:
+                    if stop_at is None:
+                        floor_reached, stop_reason = True, f"endpoint_exhausted(confirmed_after_{retries}_retries)"
+                        resume_end = None
+                    break
+                fetched = int(utcnow().timestamp() * 1000)
+                rows = [{"time": int(k["time"]), "open": float(k["open"]), "high": float(k["high"]),
+                         "low": float(k["low"]), "close": float(k["close"]), "volume": float(k["volume"]),
+                         "fetched_ms": fetched} for k in page if int(k["time"]) + step <= fetched]
+                frames.append(pd.DataFrame(rows))
+                oldest = int(page[0]["time"])
+                if stop_at is not None and oldest <= stop_at:
+                    break
+                end = oldest - 1
+                if stop_at is None:
+                    resume_end = end
+                if pages % checkpoint_every == 0:
+                    existing = _write_parquet(path, frames, existing)
+                    frames = []
+                    meta.update({"resume_end_ms": resume_end, "reached_floor": floor_reached})
+                    meta_path.write_text(json.dumps(meta, indent=1))
+                    log("info", f"{sym} {itv}: checkpoint {pages} 頁，{len(existing)} 根，最舊 {ms_to_iso(existing['time'].min())}")
     except BingXAPIError as exc:
-        log("error", f"中斷於第 {pages} 頁（已寫入 {added} 根）：{exc}")
-        return 1
-    # 最後一根可能未收盤：標記出來，讓讀取端自行排除
-    log("info", f"{a.symbol} {a.interval}: +{added} 根，{pages} 頁，停止原因={reason} → {path}"
-                f"（注意：最新一根可能尚未收盤）")
-    return 0
+        stop_reason = f"error: {exc}"
+        log("error", f"{sym} {itv}: 第 {pages} 頁中斷：{exc}（進度已存，可續跑）")
+    df = _write_parquet(path, frames, existing)
+    diffs = df["time"].diff().dropna()
+    gaps = diffs[diffs > step]
+    meta.update({
+        "symbol": sym, "interval": itv, "rows": int(len(df)),
+        "earliest_utc": ms_to_iso(df["time"].min()) if len(df) else None,
+        "latest_utc": ms_to_iso(df["time"].max()) if len(df) else None,
+        "reached_floor": floor_reached, "resume_end_ms": resume_end,
+        "last_run_utc": iso(utcnow()), "last_run_pages": pages, "last_stop_reason": stop_reason,
+        "rate_limit_hits": c.rate_limit_hits, "n_gaps": int(len(gaps)),
+        "missing_bars_total": int(((gaps / step) - 1).sum()) if len(gaps) else 0,
+        "largest_gap_bars": int(gaps.max() / step - 1) if len(gaps) else 0,
+        "note": "最新一根未收盤者已排除；gaps = 相鄰兩根間隔 > 週期（停牌/交易所缺資料皆計入）",
+    })
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+    log("info" if stop_reason.startswith("endpoint") else "warning",
+        f"{sym} {itv}: rows={meta['rows']} {meta['earliest_utc']} → {meta['latest_utc']} "
+        f"floor={floor_reached} gaps={meta['n_gaps']} stop={stop_reason}")
+    return meta
+
+
+def cmd_backfill(a) -> int:
+    bad = 0
+    for itv in a.intervals.split(","):
+        for sym in a.symbols.split(","):
+            m = backfill_one(sym, itv, a.pace_s, a.max_pages)
+            bad += not m["reached_floor"]
+    return 1 if bad else 0
 
 
 def main() -> int:
@@ -176,13 +268,13 @@ def main() -> int:
     p = sub.add_parser("probe")
     p.add_argument("--symbols", default="BTC-USDT,ETH-USDT,SOL-USDT")
     p.add_argument("--intervals", default="1m,5m,15m,1h,4h,1d")
+    p.add_argument("--out", help="輸出 JSONL 路徑（retention-probe workflow 用 data/retention_probe.jsonl）")
     d = sub.add_parser("demo-contracts")
     d.add_argument("--check", default="BTC-USDT,ETH-USDT,SOL-USDT,NCSINASDAQ1002USD-USDT,NCSISP5002USD-USDT")
     b = sub.add_parser("backfill")
-    b.add_argument("--symbol", required=True)
-    b.add_argument("--interval", required=True, choices=sorted(INTERVAL_MS))
-    b.add_argument("--since")
-    b.add_argument("--max-pages", type=int, default=500)
+    b.add_argument("--symbols", required=True, help="逗號分隔")
+    b.add_argument("--intervals", required=True, help="逗號分隔，例 4h,1m")
+    b.add_argument("--max-pages", type=int, default=2000)
     a = ap.parse_args()
     return {"probe": cmd_probe, "demo-contracts": cmd_demo_contracts, "backfill": cmd_backfill}[a.cmd](a)
 

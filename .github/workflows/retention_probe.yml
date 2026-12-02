@@ -1,0 +1,29 @@
+name: retention-probe
+# 每週一次量測各時框「最早可得 K 線」→ data/retention_probe.jsonl。
+# 用途：比對邊界是否隨時間後移，定案 V9「滾動保留窗」假說。失敗列以 ok=false 記錄，不亮紅燈。
+on:
+  schedule:
+    - cron: "30 3 * * 3"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: retention-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe kline retention
+        run: |
+          python3 scripts/backfill_klines.py probe \
+            --symbols BTC-USDT,SOL-USDT,NCSINASDAQ1002USD-USDT,NCSKTSLA2USD-USDT \
+            --intervals 1m,5m,15m,1h,4h,1d \
+            --out data/retention_probe.jsonl \
+            || echo "::warning::some probes failed; recorded as ok=false rows"
+      - name: Commit data
+        if: always()
+        run: |
+          bash scripts/commit_push.sh "data(retention): run ${{ github.run_id }}"

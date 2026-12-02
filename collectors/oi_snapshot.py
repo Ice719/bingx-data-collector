@@ -3,7 +3,7 @@
 V8 實測（2026-12-02）：BingX 只提供 OI「當下快照」，沒有歷史端點，所以錯過的時點永遠補不回來。
 主路徑：v3 全市場快照一次取回再過濾（1 個請求）。v3 失敗時改逐檔打 v2。
 每個 symbol 每次執行一定寫一行：成功 ok=true；失敗 ok=false 並附 error（禁止靜默跳過）。
-任何 symbol 失敗 → 結束碼 1（讓 workflow 顯示紅燈），但資料與 run log 照樣先寫完。
+失敗同時寫進 data/_errors/oi_snapshot/；一律 exit 0。紅燈由每日 collector-health 判定。
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from bdc import WATCHLIST  # noqa: E402
 from bdc.client import BingXAPIError, Client  # noqa: E402
-from bdc.store import DATA, RunMeta, append_jsonl, log, ms_to_iso, utcnow  # noqa: E402
+from bdc.store import DATA, RunMeta, append_jsonl, log, ms_to_iso, record_errors, run_guarded, utcnow  # noqa: E402
 
 PERIOD_S = 300
 LATE_S = 300  # 晚於推定排程槽 5 分鐘以上 → degraded
@@ -74,12 +74,13 @@ def main() -> int:
         if r["ok"]:
             log("info", f"OK {r['symbol']} oi={r['open_interest']} lag_s={r['lag_s']}")
         else:
-            log("error", f"FAIL {r['symbol']}: {r['error']}")
-    n_fail = sum(not r["ok"] for r in rows)
-    meta.write_run_log({"symbols": symbols, "n_ok": len(rows) - n_fail, "n_fail": n_fail,
-                        "failed": [r["symbol"] for r in rows if not r["ok"]]})
-    return 1 if n_fail else 0
+            log("warning", f"FAIL {r['symbol']}: {r['error']}")
+    failed = [r for r in rows if not r["ok"]]
+    record_errors("oi_snapshot", [{"kind": "fetch", "symbol": r["symbol"], "fetched_utc": r["fetched_utc"],
+                                   "error": r["error"]} for r in failed])
+    meta.write_run_log({"symbols": symbols, "n_ok": len(rows) - len(failed), "n_fail": len(failed),
+                        "failed": [r["symbol"] for r in failed]})
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_guarded("oi_snapshot", main))

@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bdc import WATCHLIST  # noqa: E402
 from bdc.client import BingXAPIError, Client  # noqa: E402
 from bdc.store import (DATA, RunMeta, append_jsonl, iso, log, ms_to_iso,  # noqa: E402
-                       read_jsonl, utcnow)
+                       read_jsonl, record_errors, run_guarded, utcnow)
 
 PERIOD_S = 8 * 3600
 LATE_S = 3600
@@ -123,17 +123,19 @@ def main() -> int:
                            "interval_h_assumed": snap.get("interval_h"), "n_gaps": len(gaps), "gaps": gaps}])
         ok = snap["ok"] and hist["ok"]
         n_fail += not ok
+        if not ok:
+            record_errors("funding", [{"kind": "fetch", "symbol": sym,
+                                       "error": snap.get("error") or hist.get("error")}])
         summary[sym] = {"snapshot_ok": snap["ok"], "snapshot_error": snap.get("error"),
                         **hist, "n_gaps": len(gaps)}
-        lvl = "info" if ok else "error"
+        lvl = "info" if ok else "warning"
         log(lvl, f"{sym}: snapshot_ok={snap['ok']} rate={snap.get('last_funding_rate')} "
                  f"history_added={hist['added']} total={hist.get('n_total')} gaps={len(gaps)} "
                  f"err={snap.get('error') or hist.get('error')}")
         if gaps:
             log("warning", f"{sym}: {len(gaps)} 個資金費率缺口（見 data/funding/{sym}/gaps.jsonl）")
     meta.write_run_log({"symbols": symbols, "n_fail": n_fail, "per_symbol": summary})
-    return 1 if n_fail else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_guarded("funding", main))

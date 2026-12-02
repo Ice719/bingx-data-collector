@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "10 0,8,16 * * *"
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "故障演練：打到不存在的主機，驗證失敗只記錄不亮紅燈"
+        type: boolean
+        default: false
 permissions:
   contents: write
   actions: read
@@ -18,17 +23,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Collect funding
         id: collect
-        continue-on-error: true
         env:
           BDC_SCHEDULE: ${{ github.event.schedule }}
           GITHUB_TOKEN: ${{ github.token }}
+          BDC_BASE_URL: ${{ inputs.simulate_failure && 'https://open-api.bingx.invalid' || '' }}
+          BDC_SIMULATED: ${{ inputs.simulate_failure && '1' || '' }}
         run: python3 collectors/funding.py
       - name: Commit data
         if: always()
         run: |
           bash scripts/commit_push.sh "data(funding): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
-      - name: Surface collector failure
-        if: steps.collect.outcome == 'failure'
-        run: |
-          echo "::error::funding collector reported failures; see data/_runs/funding/"
-          exit 1

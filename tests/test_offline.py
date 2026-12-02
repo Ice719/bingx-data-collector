@@ -2,7 +2,7 @@
 import os
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -41,8 +41,10 @@ class TestGaps(unittest.TestCase):
 
 class TestSummarize(unittest.TestCase):
     def test_frozen_and_no_quotes(self):
-        ok = {"ok": True, "spread_bps": 1.0, "last_update_id": 7}
+        ok = {"ok": True, "spread_bps": 1.0, "bids": [[99.0, 1.0]], "asks": [[101.0, 1.0]], "depth_usd_bid": 99.0}
         self.assertTrue(summarize([ok, ok])["quote_frozen"])
+        moved = {**ok, "bids": [[99.5, 1.0]]}
+        self.assertFalse(summarize([ok, moved])["quote_frozen"])
         self.assertTrue(summarize([{"ok": False, "error": {"msg": "x"}}])["no_quotes"])
 
 
@@ -59,3 +61,39 @@ class TestRunMeta(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEffectiveSpread(unittest.TestCase):
+    def test_vwap_and_eff_spread(self):
+        from collectors.us_open_book import effective_spreads, vwap_fill
+        asks = [[101.0, 1.0], [102.0, 10.0]]   # 第一檔 $101
+        bids = [[99.0, 1.0], [98.0, 10.0]]     # 第一檔 $99
+        # 買 $100：全在第一檔 → 均價 101
+        self.assertAlmostEqual(vwap_fill(asks, 100), 101.0)
+        # 買 $500：$101 @101 + $399 @102 → qty = 1 + 399/102
+        self.assertAlmostEqual(vwap_fill(asks, 500), 500 / (1 + 399 / 102))
+        self.assertIsNone(vwap_fill(asks, 5000))  # 深度不足
+        e = effective_spreads(bids, asks)
+        # 賣 $100：第一檔只有 $99 → 溢到 98；均價 = 100 / (1 + 1/98)
+        sell = 100 / (1 + 1 / 98)
+        self.assertAlmostEqual(e["eff_spread_bps_100"], round((101 - sell) / 100 * 1e4, 4))
+        self.assertGreater(e["eff_spread_bps_500"], e["eff_spread_bps_100"])
+
+
+class TestHealth(unittest.TestCase):
+    def test_stale_oi_fails(self):
+        import tempfile, importlib, json as _j
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["BDC_DATA_DIR"] = d
+            import bdc.store, collectors.health as h
+            importlib.reload(bdc.store); importlib.reload(h)
+            p = Path(d) / "oi" / "BTC-USDT" / "2026-12-02.jsonl"
+            p.parent.mkdir(parents=True)
+            p.write_text(_j.dumps({"ok": True, "fetched_utc": "2026-12-02T06:00:00.000Z"}) + "\n")
+            now = datetime(2026, 12, 2, 6, 30, tzinfo=timezone.utc)
+            fresh = {r["check"]: r["pass"] for r in h.check_oi(now)}
+            self.assertTrue(fresh["oi.BTC-USDT.freshness"])
+            stale = {r["check"]: r["pass"] for r in h.check_oi(now + timedelta(hours=3))}
+            self.assertFalse(stale["oi.BTC-USDT.freshness"])
+            del os.environ["BDC_DATA_DIR"]
+            importlib.reload(bdc.store); importlib.reload(h)

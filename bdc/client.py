@@ -1,0 +1,160 @@
+"""BingX USDT-M 永續合約公開行情客戶端（唯讀、僅標準庫）。
+
+源自 AI_Trading_Crypto/src/data/bingx.py，改造重點：
+- 只用標準庫（GitHub Actions 上不需 pip install）。
+- 不讀任何金鑰：本 repo 只打公開 GET 端點，永不簽名、永不下單。
+- 任何失敗一律拋 BingXAPIError（帶 endpoint 與原因），由收集器顯式寫入資料檔，不靜默。
+- 每個請求都有 timeout；同一進程內做最小間隔節流。
+
+端點（2026-12-02 實測）：
+    GET /openApi/swap/v3/quote/openInterest   不帶 symbol → 全市場快照陣列；只有「當下」值，
+                                               startTime/endTime 參數被忽略（V8：無歷史）
+    GET /openApi/swap/v2/quote/openInterest   單一 symbol 快照（v3 失敗時的備援）
+    GET /openApi/swap/v2/quote/premiumIndex   標記價、目前資金費率、下次結算時間
+    GET /openApi/swap/v2/quote/fundingRate    歷史資金費率（新到舊）
+    GET /openApi/swap/v2/quote/bookTicker     最佳買賣（必須帶 symbol）
+    GET /openApi/swap/v3/quote/klines         K 線（新到舊；endTime 語意 = 回傳 ≤ endTime 的最後 limit 根）
+    GET /openApi/swap/v2/quote/contracts      合約清單
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE_URL = "https://open-api.bingx.com"
+DEMO_BASE_URL = "https://open-api-vst.bingx.com"
+USER_AGENT = "bingx-data-collector/0.1 (public market data; read-only)"
+
+
+class BingXAPIError(RuntimeError):
+    """BingX 請求或回傳異常。"""
+
+    def __init__(self, msg: str, *, path: str = "", http_status: int | None = None,
+                 code: int | None = None):
+        super().__init__(msg)
+        self.path, self.http_status, self.code = path, http_status, code
+
+    def as_dict(self) -> dict:
+        return {"msg": str(self)[:500], "path": self.path, "http_status": self.http_status,
+                "code": self.code}
+
+
+class Client:
+    def __init__(self, base_url: str = BASE_URL, timeout: float = 10.0,
+                 min_interval_s: float = 0.25, retries: int = 2):
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+        self.min_interval_s = min_interval_s
+        self.retries = retries
+        self._last = 0.0
+
+    # -- 底層 --------------------------------------------------------------
+    def _pace(self) -> None:
+        wait = self.min_interval_s - (time.monotonic() - self._last)
+        if wait > 0:
+            time.sleep(wait)
+        self._last = time.monotonic()
+
+    def _once(self, path: str, params: dict, empty_ok: bool):
+        q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        url = f"{self.base}{path}" + (f"?{q}" if q else "")
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        self._pace()
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read()
+                status = resp.status
+        except urllib.error.HTTPError as exc:
+            body = exc.read()[:300].decode("utf-8", "replace")
+            raise BingXAPIError(f"HTTP {exc.code}: {body}", path=path, http_status=exc.code) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise BingXAPIError(f"network: {exc!r}", path=path) from exc
+        try:
+            body = json.loads(raw)
+        except ValueError as exc:
+            raise BingXAPIError(f"non-JSON: {raw[:200]!r}", path=path, http_status=status) from exc
+        if not isinstance(body, dict) or "code" not in body:
+            raise BingXAPIError(f"bad envelope: {str(body)[:200]}", path=path, http_status=status)
+        if body["code"] != 0:
+            raise BingXAPIError(f"code={body['code']} msg={body.get('msg')!r}", path=path,
+                                http_status=status, code=body["code"])
+        data = body.get("data")
+        if empty_ok and data is None:
+            return []  # 實測：fundingRate 超出保留範圍時回 code=0、data=null
+        if data in (None, "", {}) or (data == [] and not empty_ok):
+            raise BingXAPIError(f"empty data: {str(body)[:200]}", path=path, http_status=status)
+        return data
+
+    def get(self, path: str, params: dict | None = None, *, empty_ok: bool = False):
+        """重試只針對網路/5xx/429；業務錯誤（code≠0）直接拋。"""
+        params = params or {}
+        last: BingXAPIError | None = None
+        for attempt in range(self.retries + 1):
+            try:
+                return self._once(path, params, empty_ok)
+            except BingXAPIError as exc:
+                last = exc
+                transient = exc.http_status is None or exc.http_status >= 500 or exc.http_status == 429
+                if exc.code is not None or not transient or attempt == self.retries:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
+        raise last  # pragma: no cover
+
+    # -- 端點 --------------------------------------------------------------
+    def open_interest_all(self) -> list[dict]:
+        data = self.get("/openApi/swap/v3/quote/openInterest")
+        if not isinstance(data, list):
+            raise BingXAPIError(f"v3 openInterest not a list: {str(data)[:200]}",
+                                path="/openApi/swap/v3/quote/openInterest")
+        return data
+
+    def open_interest(self, symbol: str) -> dict:
+        path = "/openApi/swap/v2/quote/openInterest"
+        data = self.get(path, {"symbol": symbol})
+        if not isinstance(data, dict) or "openInterest" not in data:
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        return data
+
+    def premium_index(self, symbol: str) -> dict:
+        path = "/openApi/swap/v2/quote/premiumIndex"
+        data = self.get(path, {"symbol": symbol})
+        if not isinstance(data, dict) or "lastFundingRate" not in data:
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        return data
+
+    def funding_history(self, symbol: str, *, start_ms: int | None = None,
+                        end_ms: int | None = None, limit: int = 1000) -> list[dict]:
+        path = "/openApi/swap/v2/quote/fundingRate"
+        data = self.get(path, {"symbol": symbol, "startTime": start_ms, "endTime": end_ms,
+                               "limit": limit}, empty_ok=True)
+        if not isinstance(data, list):
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        return data
+
+    def book_ticker(self, symbol: str) -> dict:
+        path = "/openApi/swap/v2/quote/bookTicker"
+        data = self.get(path, {"symbol": symbol})
+        bt = data.get("book_ticker") if isinstance(data, dict) else None
+        if not isinstance(bt, dict) or "bid_price" not in bt:
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        return bt
+
+    def klines(self, symbol: str, interval: str, *, start_ms: int | None = None,
+               end_ms: int | None = None, limit: int = 1000) -> list[dict]:
+        """回傳升冪排序；空陣列合法（代表該範圍無資料）。"""
+        path = "/openApi/swap/v3/quote/klines"
+        data = self.get(path, {"symbol": symbol, "interval": interval, "startTime": start_ms,
+                               "endTime": end_ms, "limit": limit}, empty_ok=True)
+        if not isinstance(data, list):
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}", path=path)
+        return sorted(data, key=lambda k: int(k["time"]))
+
+    def contracts(self) -> list[dict]:
+        data = self.get("/openApi/swap/v2/quote/contracts")
+        if not isinstance(data, list):
+            raise BingXAPIError(f"unexpected: {str(data)[:200]}",
+                                path="/openApi/swap/v2/quote/contracts")
+        return data

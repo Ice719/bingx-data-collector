@@ -1,0 +1,51 @@
+name: us-open-book
+# 美股開盤盤口錄製：09:20–10:50 ET，每 10 秒一輪 bookTicker。
+# 兩個 cron 分別對應 EDT（12:55 UTC）與 EST（13:55 UTC），程式判斷今天哪個生效；
+# 另一個寫 run log「skipped_dst_twin」後結束。提早 ~25 分鐘起跑以吸收 GitHub cron 延遲。
+on:
+  schedule:
+    - cron: "55 12 * * 1-5"
+    - cron: "55 13 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      now:
+        description: "立即開始（不等 09:20 ET）"
+        type: boolean
+        default: true
+      duration_min:
+        description: "錄製分鐘數"
+        type: string
+        default: "90"
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: us-open-book
+  cancel-in-progress: false
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record book
+        id: collect
+        continue-on-error: true
+        env:
+          BDC_SCHEDULE: ${{ github.event.schedule }}
+          GITHUB_TOKEN: ${{ github.token }}
+          BDC_COMMIT: "1"
+        run: |
+          ARGS="--duration-min ${{ inputs.duration_min || '90' }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.now }}" = "true" ]; then
+            ARGS="$ARGS --now"
+          fi
+          python3 collectors/us_open_book.py $ARGS
+      - name: Commit data
+        if: always()
+        run: bash scripts/commit_push.sh "data(book): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
+      - name: Surface collector failure
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::error::us_open_book reported failures or missed window; see data/book/_sessions.jsonl"
+          exit 1

@@ -1,0 +1,33 @@
+name: funding
+# 每 8 小時（結算後 10 分鐘）：當下資金費率快照 + 歷史端點全段回補/補洞。
+on:
+  schedule:
+    - cron: "10 0,8,16 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: funding
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect funding
+        id: collect
+        continue-on-error: true
+        env:
+          BDC_SCHEDULE: ${{ github.event.schedule }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 collectors/funding.py
+      - name: Commit data
+        if: always()
+        run: bash scripts/commit_push.sh "data(funding): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
+      - name: Surface collector failure
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::error::funding collector reported failures; see data/_runs/funding/"
+          exit 1

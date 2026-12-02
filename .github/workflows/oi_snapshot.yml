@@ -1,0 +1,33 @@
+name: oi-snapshot
+# 每 5 分鐘 BingX OI 快照（V8：無歷史端點，錯過即永久缺失）。GitHub cron 有延遲，資料列內顯式記錄。
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: oi-snapshot
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect OI snapshot
+        id: collect
+        continue-on-error: true
+        env:
+          BDC_SCHEDULE: ${{ github.event.schedule }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 collectors/oi_snapshot.py
+      - name: Commit data
+        if: always()
+        run: bash scripts/commit_push.sh "data(oi): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
+      - name: Surface collector failure
+        if: steps.collect.outcome == 'failure'
+        run: |
+          echo "::error::oi_snapshot reported failures; see rows with ok=false in data/oi/ and data/_runs/oi_snapshot/"
+          exit 1

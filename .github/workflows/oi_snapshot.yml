@@ -25,7 +25,8 @@ jobs:
         run: python3 collectors/oi_snapshot.py
       - name: Commit data
         if: always()
-        run: bash scripts/commit_push.sh "data(oi): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
+        run: |
+          bash scripts/commit_push.sh "data(oi): run ${{ github.run_id }} [${{ steps.collect.outcome }}]"
       - name: Surface collector failure
         if: steps.collect.outcome == 'failure'
         run: |

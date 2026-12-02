@@ -91,13 +91,16 @@ class RunMeta:
         else:
             self.sched_slot = None  # 手動/本地觸發沒有「排程時間」
 
-    def stamp(self, fetched: datetime, late_threshold_s: float | None = None) -> dict:
-        lag = (fetched - self.sched_slot).total_seconds() if self.sched_slot else None
+    def stamp(self, fetched: datetime, late_threshold_s: float | None = None,
+              slot: datetime | None = None) -> dict:
+        """slot：長跑式收集器逐樣本的「預定取樣時刻」；未給則用 run 層級推定的排程槽。"""
+        slot = slot or self.sched_slot
+        lag = (fetched - slot).total_seconds() if slot else None
         reasons = list(self.meta_errors)
         if lag is not None and late_threshold_s is not None and lag > late_threshold_s:
             reasons.append(f"late_vs_slot>{int(late_threshold_s)}s")
         return {
-            "sched_slot_utc": iso(self.sched_slot),
+            "sched_slot_utc": iso(slot),
             "run_created_utc": iso(self.run_created),
             "fetched_utc": iso(fetched),
             "lag_s": round(lag, 3) if lag is not None else None,

@@ -93,7 +93,9 @@ class TestHealth(unittest.TestCase):
             now = datetime(2026, 12, 2, 6, 30, tzinfo=timezone.utc)
             fresh = {r["check"]: r["pass"] for r in h.check_oi(now)}
             self.assertTrue(fresh["oi.BTC-USDT.freshness"])
-            stale = {r["check"]: r["pass"] for r in h.check_oi(now + timedelta(hours=3))}
+            self.assertFalse(fresh["oi.BTC-USDT.samples_24h"])  # 只有 1 個樣本 < 200
+            self.assertFalse(fresh["oi.scheduled_runs_24h"])
+            stale = {r["check"]: r["pass"] for r in h.check_oi(now + timedelta(hours=4))}
             self.assertFalse(stale["oi.BTC-USDT.freshness"])
             del os.environ["BDC_DATA_DIR"]
             importlib.reload(bdc.store); importlib.reload(h)

@@ -1,7 +1,7 @@
 """collector-health：每日一次，判定「收集器本身壞了沒」。紅燈與告警信只從這裡發出，每天最多一輪。
 
 檢查項（閾值見 CHECKS，數字改這裡）：
-- oi：每檔最新成功列的新鮮度；過去 24h 錯誤率；過去 24h 排程執行次數（GitHub cron 會漏跑）。
+- oi（長跑式）：每檔最新成功列的新鮮度；24h 錯誤率；24h 排程 run 數 ≥10 **且** 每檔 24h 成功樣本 ≥200（雙門檻）。
 - funding：每檔最新成功快照的新鮮度；歷史紀錄最新結算時間的新鮮度。
 - us_open_book：最近一場錄製（data/book_depth/_sessions.jsonl）的新鮮度與各檔失敗率。
 - crash：過去 24h 收集器崩潰次數（data/_errors/*/ 中 kind=crash）。
@@ -29,9 +29,11 @@ from bdc import WATCHLIST  # noqa: E402
 from bdc.store import DATA, append_jsonl, iso, read_jsonl, utcnow  # noqa: E402
 
 CHECKS = {
-    "oi_max_age_min": 45,          # 最新成功快照最多舊 45 分鐘（GitHub cron 常延遲 10–30 分）
+    # OI 長跑式（2026-12-02 起）：每 2h 一個 run、run 結束才 commit → repo 內最新樣本最多約 2h + cron 延遲
+    "oi_max_age_min": 180,
     "oi_max_error_rate_24h": 0.10,
-    "oi_min_runs_24h": 144,        # 理論 288 次；低於一半視為排程異常
+    "oi_min_runs_24h": 10,         # 排程 run 理論 12 次/天
+    "oi_min_samples_24h": 200,     # 每檔成功樣本理論 288 個/天
     "funding_snapshot_max_age_h": 10,
     "funding_history_max_age_h": 12,
     "book_max_session_age_h": 96,  # 週末/假日 + 週一延遲
@@ -59,11 +61,14 @@ def check_oi(now: datetime) -> list[dict]:
         rows = []
         for d in _days(now, 2):
             rows += read_jsonl(DATA / "oi" / sym / f"{d}.jsonl")
-        rows = [r for r in rows if not r.get("simulated") and _ts(r["fetched_utc"]) <= now]
+        for r in rows:  # slot_skipped 列沒有 fetched_utc，用 checked_utc
+            r["_t"] = _ts(r.get("fetched_utc") or r.get("checked_utc"))
+        rows = [r for r in rows if not r.get("simulated") and r["_t"] and r["_t"] <= now]
         ok = [r for r in rows if r["ok"]]
-        latest = max((_ts(r["fetched_utc"]) for r in ok), default=None)
+        latest = max((r["_t"] for r in ok), default=None)
         age_min = (now - latest).total_seconds() / 60 if latest else None
-        day = [r for r in rows if _ts(r["fetched_utc"]) >= since]
+        day = [r for r in rows if r["_t"] >= since]
+        n_ok_day = sum(r["ok"] for r in day)
         err = (sum(not r["ok"] for r in day) / len(day)) if day else None
         out.append({"check": f"oi.{sym}.freshness", "value": round(age_min, 1) if age_min is not None else None,
                     "limit": CHECKS["oi_max_age_min"], "unit": "min",
@@ -71,12 +76,14 @@ def check_oi(now: datetime) -> list[dict]:
         out.append({"check": f"oi.{sym}.error_rate_24h", "value": round(err, 4) if err is not None else None,
                     "limit": CHECKS["oi_max_error_rate_24h"], "n": len(day),
                     "pass": err is not None and err <= CHECKS["oi_max_error_rate_24h"]})
+        out.append({"check": f"oi.{sym}.samples_24h", "value": n_ok_day, "limit": CHECKS["oi_min_samples_24h"],
+                    "note": "理論 288", "pass": n_ok_day >= CHECKS["oi_min_samples_24h"]})
     runs = []
     for m in _months(now):
         runs += read_jsonl(DATA / "_runs" / "oi_snapshot" / f"{m}.jsonl")
     n_sched = sum(1 for r in runs if r.get("trigger") == "schedule" and since <= _ts(r["started_utc"]) <= now)
     out.append({"check": "oi.scheduled_runs_24h", "value": n_sched, "limit": CHECKS["oi_min_runs_24h"],
-                "note": "理論 288", "pass": n_sched >= CHECKS["oi_min_runs_24h"]})
+                "note": "理論 12（每 2h）", "pass": n_sched >= CHECKS["oi_min_runs_24h"]})
     return out
 
 

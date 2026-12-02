@@ -21,6 +21,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Sync to latest main before checking
+        # checkout 與檢查之間若有收集器剛 push，先拉到最新，避免以舊快照判定新鮮度
+        run: git pull --rebase -q origin main
       - name: Health check
         id: health
         continue-on-error: true

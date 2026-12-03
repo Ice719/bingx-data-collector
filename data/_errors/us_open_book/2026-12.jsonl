@@ -1,0 +1,1 @@
+{"v":1,"collector":"us_open_book","recorded_utc":"2026-12-03T16:11:24.114Z","simulated":false,"run_id":"47147574119","kind":"missed_window","window_start_utc":"2026-12-03T14:20:00.000Z","window_end_utc":"2026-12-03T15:50:00.000Z","error":{"msg":"workflow started after window end"}}

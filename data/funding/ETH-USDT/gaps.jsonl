@@ -1,1 +1,2 @@
 {"v":1,"checked_utc":"2026-12-02T06:33:13.321Z","run_id":"46825460220","interval_h_assumed":8,"n_gaps":1,"gaps":[{"after_utc":"2025-05-19T00:00:00.000Z","before_utc":"2025-09-02T08:00:00.000Z","missing_intervals":318.0}]}
+{"v":1,"checked_utc":"2026-12-03T10:11:20.414Z","run_id":"47083425402","interval_h_assumed":8,"n_gaps":1,"gaps":[{"after_utc":"2025-05-19T00:00:00.000Z","before_utc":"2025-07-15T08:00:00.000Z","missing_intervals":171.0}]}

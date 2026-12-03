@@ -1780,3 +1780,7 @@
 {"v":1,"symbol":"SOL-USDT","fundingTime":1796112000000,"funding_utc":"2026-12-01T08:00:00.000Z","funding_rate":0.0001,"mark_price":73.141,"fetched_utc":"2026-12-02T06:33:14.222Z","run_id":"46825460220"}
 {"v":1,"symbol":"SOL-USDT","fundingTime":1796140800000,"funding_utc":"2026-12-01T16:00:00.000Z","funding_rate":0.0001,"mark_price":73.41,"fetched_utc":"2026-12-02T06:33:14.222Z","run_id":"46825460220"}
 {"v":1,"symbol":"SOL-USDT","fundingTime":1796169600000,"funding_utc":"2026-12-02T00:00:00.000Z","funding_rate":8.2e-05,"mark_price":72.445,"fetched_utc":"2026-12-02T06:33:14.222Z","run_id":"46825460220"}
+{"v":1,"symbol":"SOL-USDT","fundingTime":1796198400000,"funding_utc":"2026-12-02T08:00:00.000Z","funding_rate":4.5e-05,"mark_price":72.771,"fetched_utc":"2026-12-03T10:11:21.249Z","run_id":"47083425402"}
+{"v":1,"symbol":"SOL-USDT","fundingTime":1796227200000,"funding_utc":"2026-12-02T16:00:00.000Z","funding_rate":9.8e-05,"mark_price":72.208,"fetched_utc":"2026-12-03T10:11:21.249Z","run_id":"47083425402"}
+{"v":1,"symbol":"SOL-USDT","fundingTime":1796256000000,"funding_utc":"2026-12-03T00:00:00.000Z","funding_rate":4e-05,"mark_price":70.498,"fetched_utc":"2026-12-03T10:11:21.249Z","run_id":"47083425402"}
+{"v":1,"symbol":"SOL-USDT","fundingTime":1796284800000,"funding_utc":"2026-12-03T08:00:00.000Z","funding_rate":-2.6e-05,"mark_price":67.045,"fetched_utc":"2026-12-03T10:11:21.249Z","run_id":"47083425402"}

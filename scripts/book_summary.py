@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ET = ZoneInfo("America/New_York")
 N = (100, 500, 1000)
 GO_BPS, ONE_MAKER_BPS, NOGO_BPS, NOGO_DEPTH_PCT = 0.9, 1.8, 4.0, 5.0
+REFUND_RT_BPS = 0.45 * 2   # 零費月 refund 0.45 bps／腿 × 2 腿
+TOP_LEVELS = 3
+SEGS = ("pre_open", "0-15m", "15-60m", "60m+")
 
 
 def verdict(x, insuff=None):
@@ -83,6 +86,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("et_date")
     ap.add_argument("--run-id-prefix", default="")
+    ap.add_argument("--md", help="另寫一份 markdown 報告（淨期望標色、深度上限、單位抽查）")
     a = ap.parse_args()
     out = {}
     for d in sorted((ROOT / "data" / "book_depth").iterdir()):
@@ -100,15 +104,65 @@ def main():
             sym[f"${n}"] = {"p10": q(xs, .1), "p50": q(xs, .5), "p90": q(xs, .9), "p99": q(xs, .99),
                             "mean": round(statistics.fmean(xs), 2) if xs else None,
                             "insufficient_depth_pct": round(100 * (1 - len(xs) / len(ok)), 1) if ok else None,
-                            "by_segment_p50": {s: q(sorted(r[k] for r in ok if r.get(k) is not None and seg(r["sched_tick_utc"]) == s), .5)
-                                               for s in ("pre_open", "0-15m", "15-60m", "60m+")}}
+                            "by_segment": {}}
             b = sym[f"${n}"]
             b["verdict_p50"] = verdict(b["p50"], b["insufficient_depth_pct"])
             b["verdict_p90"] = verdict(b["p90"], b["insufficient_depth_pct"])
-            b["verdict_by_segment_p50"] = {s: verdict(v) for s, v in b["by_segment_p50"].items()}
+            b["net_bps_p50"] = round(REFUND_RT_BPS - b["p50"], 3) if b["p50"] is not None else None
+            for sg in SEGS:
+                seg_ok = [r for r in ok if seg(r["sched_tick_utc"]) == sg]
+                v = sorted(r[k] for r in seg_ok if r.get(k) is not None)
+                ins = round(100 * (1 - len(v) / len(seg_ok)), 1) if seg_ok else None
+                p50, p90 = q(v, .5), q(v, .9)
+                b["by_segment"][sg] = {
+                    "n": len(seg_ok), "p50": p50, "p90": p90, "insufficient_depth_pct": ins,
+                    "verdict_p50": verdict(p50, ins),
+                    # 淨期望（每來回）= refund 0.45 bps × 2 − 有效價差；p50 對應中位，p90 對應差的尾端
+                    "net_bps_p50": round(REFUND_RT_BPS - p50, 3) if p50 is not None else None,
+                    "net_bps_at_p90_spread": round(REFUND_RT_BPS - p90, 3) if p90 is not None else None,
+                    "net_positive_share": round(sum(REFUND_RT_BPS - x > 0 for x in v) / len(v), 3) if v else None}
+        # 深度倉位上限：每快照「買賣兩側各自前 3 檔名目（價×量，USDT）」取較小者 = 來回都不吃穿第 3 檔的最大名目
+        cap = lambda rows: sorted(min(sum(px * qq for px, qq in r["asks"][:TOP_LEVELS]),
+                                      sum(px * qq for px, qq in r["bids"][:TOP_LEVELS])) for r in rows if r.get("bids") and r.get("asks"))
+        sym["depth_cap_top3_usdt"] = {"all": {"p10": q(cap(ok), .1), "p50": q(cap(ok), .5)},
+                                      **{sg: {"p10": q(cap([r for r in ok if seg(r["sched_tick_utc"]) == sg]), .1),
+                                              "p50": q(cap([r for r in ok if seg(r["sched_tick_utc"]) == sg]), .5)} for sg in SEGS}}
         sym["unit_check_example"] = example(ok)
         out[d.name] = sym
     print(json.dumps(out, ensure_ascii=False, indent=1))
+    if a.md:
+        Path(a.md).write_text(render_md(out, a.et_date))
+
+
+def render_md(out, et_date):
+    mark = lambda x: "—" if x is None else (f"🟢 +{x:.3f}" if x > 0 else f"🔴 {x:.3f}")
+    L = [f"# 盤口 go/no-go — ET {et_date}", "",
+         f"淨期望 = refund {REFUND_RT_BPS / 2} bps × 2 − 有效價差（bps／每來回，未計滑點外的其他成本）。**主判據：開盤後 0–15 分。** 🟢 正、🔴 負。", "",
+         "## 主判據：0–15 分（p50）", "",
+         "| 標的 | 層 | n | 有效價差 p50 | p90 | 深度不足% | 判讀 | 淨 bps（p50） | 淨 bps（p90 價差） | 淨正比例 |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
+    for sym, v in out.items():
+        for n in N:
+            g = v[f"${n}"]["by_segment"]["0-15m"]
+            L.append(f"| {sym} | ${n} | {g['n']} | {g['p50']} | {g['p90']} | {g['insufficient_depth_pct']} | {g['verdict_p50']} | "
+                     f"{mark(g['net_bps_p50'])} | {mark(g['net_bps_at_p90_spread'])} | {g['net_positive_share']} |")
+    L += ["", "## 全時段 × 名目：淨 bps（p50）", "", "| 標的 | 層 | " + " | ".join(SEGS) + " | 全段 |", "|---|---|" + "---|" * (len(SEGS) + 1)]
+    for sym, v in out.items():
+        for n in N:
+            b = v[f"${n}"]
+            L.append(f"| {sym} | ${n} | " + " | ".join(mark(b["by_segment"][sg]["net_bps_p50"]) for sg in SEGS) + f" | {mark(b['net_bps_p50'])} |")
+    L += ["", "## 深度倉位上限（前 3 檔不吃穿的最大來回名目，USDT）", "", "| 標的 | 全段 p10 | 全段 p50 | 0–15m p10 | 0–15m p50 |", "|---|---|---|---|---|"]
+    for sym, v in out.items():
+        c = v["depth_cap_top3_usdt"]
+        f = lambda x: "—" if x is None else f"{x:,.0f}"
+        L.append(f"| {sym} | {f(c['all']['p10'])} | {f(c['all']['p50'])} | {f(c['0-15m']['p10'])} | {f(c['0-15m']['p50'])} |")
+    L += ["", "## 單位抽查（每標的一行原始快照，獨立重算）", ""]
+    for sym, v in out.items():
+        e = v["unit_check_example"]
+        if e:
+            L.append(f"- {sym} @ {e['sched_tick_utc']}: bid {e['bid']} / ask {e['ask']} / mid {e['mid']} → 頂檔價差 {e['top_spread_px']} = "
+                     f"{e['top_spread_bps']} bps；$100 有效價差 重算 {e['$100_eff_spread_bps_recomputed']} bps（存檔 {e['$100_eff_spread_bps_stored']}）")
+    return "\n".join(L) + "\n"
 
 
 if __name__ == "__main__":

@@ -124,7 +124,7 @@ def main():
         # 深度倉位上限：每快照「買賣兩側各自前 3 檔名目（價×量，USDT）」取較小者 = 來回都不吃穿第 3 檔的最大名目
         cap = lambda rows: sorted(min(sum(px * qq for px, qq in r["asks"][:TOP_LEVELS]),
                                       sum(px * qq for px, qq in r["bids"][:TOP_LEVELS])) for r in rows if r.get("bids") and r.get("asks"))
-        sym["depth_cap_top3_usdt"] = {"all": {"p10": q(cap(ok), .1), "p50": q(cap(ok), .5)},
+        sym["depth_cap_top3_usdt"] = {"recommended": "p10 (0-15m)","all": {"p10": q(cap(ok), .1), "p50": q(cap(ok), .5)},
                                       **{sg: {"p10": q(cap([r for r in ok if seg(r["sched_tick_utc"]) == sg]), .1),
                                               "p50": q(cap([r for r in ok if seg(r["sched_tick_utc"]) == sg]), .5)} for sg in SEGS}}
         sym["unit_check_example"] = example(ok)
@@ -151,11 +151,13 @@ def render_md(out, et_date):
         for n in N:
             b = v[f"${n}"]
             L.append(f"| {sym} | ${n} | " + " | ".join(mark(b["by_segment"][sg]["net_bps_p50"]) for sg in SEGS) + f" | {mark(b['net_bps_p50'])} |")
-    L += ["", "## 深度倉位上限（前 3 檔不吃穿的最大來回名目，USDT）", "", "| 標的 | 全段 p10 | 全段 p50 | 0–15m p10 | 0–15m p50 |", "|---|---|---|---|---|"]
+    L += ["", "## 深度倉位上限（前 3 檔不吃穿的最大來回名目，USDT）", "",
+          "**建議值一律採 p10**（深度為脈衝式，p50 會高估可用尺寸）；p50 僅列參考。", "",
+          "| 標的 | **建議上限（0–15m p10）** | 全段 p10 | 參考：0–15m p50 | 參考：全段 p50 |", "|---|---|---|---|---|"]
     for sym, v in out.items():
         c = v["depth_cap_top3_usdt"]
         f = lambda x: "—" if x is None else f"{x:,.0f}"
-        L.append(f"| {sym} | {f(c['all']['p10'])} | {f(c['all']['p50'])} | {f(c['0-15m']['p10'])} | {f(c['0-15m']['p50'])} |")
+        L.append(f"| {sym} | **{f(c['0-15m']['p10'])}** | {f(c['all']['p10'])} | {f(c['0-15m']['p50'])} | {f(c['all']['p50'])} |")
     L += ["", "## 單位抽查（每標的一行原始快照，獨立重算）", ""]
     for sym, v in out.items():
         e = v["unit_check_example"]

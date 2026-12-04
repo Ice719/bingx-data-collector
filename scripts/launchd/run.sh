@@ -23,7 +23,7 @@ trap 'rm -rf "$LOCK"' EXIT
 cd "$REPO" || exit 1
 export BDC_TRIGGER=launchd BDC_COMMIT=1 BDC_RUN_ID="launchd-$(date -u +%Y%m%dT%H%M%SZ)-$C"
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$PATH"
-git pull --rebase --autostash -q origin main || echo "WARN git pull failed"
+bash scripts/commit_push.sh --pull-only || echo "WARN git pull failed"
 /usr/bin/caffeinate -i "$REPO/.venv/bin/python" "collectors/$C.py" "$@"
 rc=$?
 echo "collector rc=$rc"

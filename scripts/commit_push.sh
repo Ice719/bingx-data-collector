@@ -5,10 +5,18 @@
 set -uo pipefail
 msg="${1:-data update}"
 cd "$(dirname "$0")/.."
+# 本機 launchd：多個收集器可能同時 commit/pull（同一 clone），用 repo 內目錄鎖序列化 git 操作（最多等 10 分鐘；持有者已死則回收）。
+GL="$(git rev-parse --git-dir)/bdc-git-lock"
+for _ in $(seq 1 300); do
+  if mkdir "$GL" 2>/dev/null; then echo $$ > "$GL/pid"; trap 'rm -rf "$GL"' EXIT; break; fi
+  if [ -f "$GL/pid" ] && ! kill -0 "$(cat "$GL/pid" 2>/dev/null)" 2>/dev/null; then rm -rf "$GL"; continue; fi
+  sleep 2
+done
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 fi
+if [ "$msg" = "--pull-only" ]; then git pull --rebase --autostash -q origin main; exit $?; fi
 git add data
 if git diff --cached --quiet; then
   echo "nothing to commit"

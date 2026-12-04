@@ -9,7 +9,7 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/zsh</string>
-		<string>/Users/ice/Documents/GitHub/bingx-data-collector/scripts/launchd/run.sh</string>
+		<string>/Users/ice/bdc-runner/bingx-data-collector/scripts/launchd/run.sh</string>
 		<string>health</string>
 	</array>
 	<key>RunAtLoad</key>
@@ -23,7 +23,11 @@
 			<integer>10</integer>
 		</dict>
 	</array>
+	<key>StandardOutPath</key>
+	<string>/Users/ice/Library/Logs/bdc/launchd-health.err</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/ice/Library/Logs/bdc/launchd-health.err</string>
 	<key>WorkingDirectory</key>
-	<string>/Users/ice/Documents/GitHub/bingx-data-collector</string>
+	<string>/Users/ice/bdc-runner/bingx-data-collector</string>
 </dict>
 </plist>

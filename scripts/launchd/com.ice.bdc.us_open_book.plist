@@ -9,7 +9,7 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/zsh</string>
-		<string>/Users/ice/Documents/GitHub/bingx-data-collector/scripts/launchd/run.sh</string>
+		<string>/Users/ice/bdc-runner/bingx-data-collector/scripts/launchd/run.sh</string>
 		<string>us_open_book</string>
 		<string>--lead-min</string>
 		<string>5</string>
@@ -103,7 +103,11 @@
 			<integer>5</integer>
 		</dict>
 	</array>
+	<key>StandardOutPath</key>
+	<string>/Users/ice/Library/Logs/bdc/launchd-us_open_book.err</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/ice/Library/Logs/bdc/launchd-us_open_book.err</string>
 	<key>WorkingDirectory</key>
-	<string>/Users/ice/Documents/GitHub/bingx-data-collector</string>
+	<string>/Users/ice/bdc-runner/bingx-data-collector</string>
 </dict>
 </plist>

@@ -4,8 +4,10 @@ name: oi-snapshot
 # （2026-12-02 實測 */5 cron 註冊後 80+ 分鐘零觸發，高頻 cron 不可靠。）
 # 下一個 run 若在前一個還沒結束時被觸發，會被 concurrency 排隊（不取消），接續前一個的最後 slot。
 on:
-  schedule:
-    - cron: "0 */2 * * *"
+  # schedule 停用（2026-12-04）：GH cron 實測 48h 僅 5 次開火；改由本機 launchd 驅動（scripts/launchd/）。
+  # 兩邊同時跑會對同一 jsonl 追加 → rebase 衝突卡死推送，所以只留手動 workflow_dispatch 當備援。
+  # schedule:
+  #   - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
       simulate_failure:

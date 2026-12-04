@@ -3,9 +3,11 @@ name: us-open-book
 # 兩個 cron 分別對應 EDT（12:55 UTC）與 EST（13:55 UTC），程式判斷今天哪個生效；
 # 另一個寫 run log「skipped_dst_twin」後結束。提早 ~25 分鐘起跑以吸收 GitHub cron 延遲。
 on:
-  schedule:
-    - cron: "55 12 * * 1-5"
-    - cron: "55 13 * * 1-5"
+  # schedule 停用（2026-12-04）：GH cron 實測 48h 僅 5 次開火；改由本機 launchd 驅動（scripts/launchd/）。
+  # 兩邊同時跑會對同一 jsonl 追加 → rebase 衝突卡死推送，所以只留手動 workflow_dispatch 當備援。
+  # schedule:
+  #   - cron: "55 12 * * 1-5"
+  #   - cron: "55 13 * * 1-5"
   workflow_dispatch:
     inputs:
       now:

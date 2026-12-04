@@ -2,8 +2,10 @@ name: collector-health
 # 每日一次：資料流新鮮度、24h 錯誤率、崩潰次數。整個 repo 只有這裡會亮紅燈 / 寄告警信。
 # 17:10 UTC = EST 下美股盤口錄製（至 15:50 UTC）結束並 commit 之後。
 on:
-  schedule:
-    - cron: "10 17 * * *"
+  # schedule 停用（2026-12-04）：GH cron 實測 48h 僅 5 次開火；改由本機 launchd 驅動（scripts/launchd/）。
+  # 兩邊同時跑會對同一 jsonl 追加 → rebase 衝突卡死推送，所以只留手動 workflow_dispatch 當備援。
+  # schedule:
+  #   - cron: "10 17 * * *"
   workflow_dispatch:
     inputs:
       as_of:

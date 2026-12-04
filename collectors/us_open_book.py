@@ -146,6 +146,8 @@ def main() -> int:
     ap.add_argument("--interval-s", type=float, default=10)
     ap.add_argument("--pace-s", type=float, default=1.0, help="請求最小間隔（約 1 req/s/IP）")
     ap.add_argument("--commit-every-min", type=float, default=15)
+    ap.add_argument("--max-wait-min", type=float, default=None,
+                    help="launchd 用：距視窗開始超過此分鐘數即視為 DST 雙胞胎觸發，記錄後結束")
     args = ap.parse_args()
 
     meta = RunMeta("us_open_book", None)
@@ -166,6 +168,10 @@ def main() -> int:
             return 0
         start, end = window_for(now, args.lead_min, int(args.duration_min))
         mode = "scheduled_window"
+        if args.max_wait_min is not None and (start - now).total_seconds() > args.max_wait_min * 60:
+            log("info", f"本機雙時段觸發：視窗 {iso(start)} 距現在 >{args.max_wait_min} 分鐘 → 這次是 DST 雙胞胎，正常結束")
+            meta.write_run_log({"status": "skipped_dst_twin", "window_start_utc": iso(start)})
+            return 0
         if now >= end:
             log("warning", f"整個視窗已錯過（start={iso(start)} end={iso(end)} now={iso(now)}）")
             record_errors("us_open_book", [{"kind": "missed_window", "window_start_utc": iso(start),

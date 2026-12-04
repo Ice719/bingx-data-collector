@@ -76,16 +76,17 @@ class RunMeta:
     def __init__(self, collector: str, period_s: int | None):
         self.collector = collector
         self.period_s = period_s
-        self.trigger = os.environ.get("GITHUB_EVENT_NAME", "local")
-        self.run_id = os.environ.get("GITHUB_RUN_ID")
+        # launchd（本機排程，2026-12-04 起為主要排程器；GH cron 實測 48h 僅 5 次開火）以 BDC_TRIGGER=launchd 標示
+        self.trigger = os.environ.get("BDC_TRIGGER") or os.environ.get("GITHUB_EVENT_NAME", "local")
+        self.run_id = os.environ.get("GITHUB_RUN_ID") or os.environ.get("BDC_RUN_ID")
         self.cron = os.environ.get("BDC_SCHEDULE") or None
         self.started = utcnow()
         self.run_created = _github_run_created()
         self.meta_errors: list[str] = []
-        if self.trigger != "local" and self.run_created is None:
+        if self.trigger not in ("local", "launchd") and self.run_created is None:
             self.meta_errors.append("run_created_unavailable")
         base = self.run_created or self.started
-        if self.trigger == "schedule" and period_s:
+        if self.trigger in ("schedule", "launchd") and period_s:
             ts = int(base.timestamp()) // period_s * period_s
             self.sched_slot = datetime.fromtimestamp(ts, tz=timezone.utc)
         else:
@@ -143,7 +144,7 @@ def record_errors(collector: str, rows: list[dict]) -> None:
     now = utcnow()
     append_jsonl(DATA / "_errors" / collector / f"{now:%Y-%m}.jsonl", [{
         "v": 1, "collector": collector, "recorded_utc": iso(now), "simulated": simulated(),
-        "run_id": os.environ.get("GITHUB_RUN_ID"), **r} for r in rows])
+        "run_id": os.environ.get("GITHUB_RUN_ID") or os.environ.get("BDC_RUN_ID"), **r} for r in rows])
 
 
 def run_guarded(collector: str, fn) -> int:

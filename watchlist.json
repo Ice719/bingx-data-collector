@@ -1,13 +1,22 @@
 {
   "_doc": "改 watchlist = 改這個檔並 commit。新增標的從下一次排程起收集；歷史不會回溯（OI/盤口無歷史端點）。",
-  "oi": ["BTC-USDT", "ETH-USDT", "SOL-USDT"],
-  "funding": ["BTC-USDT", "ETH-USDT", "SOL-USDT"],
+  "oi": [
+    "BTC-USDT",
+    "ETH-USDT",
+    "SOL-USDT"
+  ],
+  "funding": [
+    "BTC-USDT",
+    "ETH-USDT",
+    "SOL-USDT"
+  ],
   "us_open_book": [
     "NCSINASDAQ1002USD-USDT",
     "NCSISP5002USD-USDT",
     "NCSKNVDA2USD-USDT",
     "NCSKTSLA2USD-USDT",
     "NCSKAAPL2USD-USDT",
-    "NCSKMETA2USD-USDT"
+    "NCSKMETA2USD-USDT",
+    "NCCOGOLD2USD-USDT"
   ]
 }

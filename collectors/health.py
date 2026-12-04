@@ -81,7 +81,7 @@ def check_oi(now: datetime) -> list[dict]:
     runs = []
     for m in _months(now):
         runs += read_jsonl(DATA / "_runs" / "oi_snapshot" / f"{m}.jsonl")
-    n_sched = sum(1 for r in runs if r.get("trigger") == "schedule" and since <= _ts(r["started_utc"]) <= now)
+    n_sched = sum(1 for r in runs if r.get("trigger") in ("schedule", "launchd") and since <= _ts(r["started_utc"]) <= now)
     out.append({"check": "oi.scheduled_runs_24h", "value": n_sched, "limit": CHECKS["oi_min_runs_24h"],
                 "note": "理論 12（每 2h）", "pass": n_sched >= CHECKS["oi_min_runs_24h"]})
     return out

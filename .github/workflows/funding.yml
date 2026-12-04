@@ -1,8 +1,10 @@
 name: funding
 # 每 8 小時（結算後 10 分鐘）：當下資金費率快照 + 歷史端點全段回補/補洞。
 on:
-  schedule:
-    - cron: "10 0,8,16 * * *"
+  # schedule 停用（2026-12-04）：GH cron 實測 48h 僅 5 次開火；改由本機 launchd 驅動（scripts/launchd/）。
+  # 兩邊同時跑會對同一 jsonl 追加 → rebase 衝突卡死推送，所以只留手動 workflow_dispatch 當備援。
+  # schedule:
+  #   - cron: "10 0,8,16 * * *"
   workflow_dispatch:
     inputs:
       simulate_failure:

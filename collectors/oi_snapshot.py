@@ -97,10 +97,14 @@ def main() -> None:
     symbols = WATCHLIST["oi"]
     client = Client()
     start = utcnow()
-    end = start + timedelta(minutes=a.duration_min)
     step = a.interval_s
-    # 預定時刻對齊整 5 分鐘：第一個是 start 之後的下一個邊界
-    slot = datetime.fromtimestamp((int(start.timestamp()) // step + 1) * step, tz=timezone.utc)
+    # 預定時刻對齊整 5 分鐘。2026-12-09 修正（VM 實測）：舊版「首個 = start 之後的下一個邊界、end = start + duration」
+    # → 偶數整點開火的 120 分長跑會取到下一輪的整點 slot、在下一輪開火時仍持鎖 → 下一輪被 skip，實際每 4 小時才跑一次。
+    # 新版：首個 = start 所在（含）的邊界；end = 首個 + duration（不含）→ 120 分 = 該兩小時內 24 個 slot，
+    # 於最後一個 slot（xx:55）後即結束，下一輪整點開火時鎖已釋放，從整點 slot 接續，無重疊、無缺口。
+    first = datetime.fromtimestamp(int(start.timestamp()) // step * step, tz=timezone.utc)
+    end = first + timedelta(minutes=a.duration_min)
+    slot = first
     prev = last_recorded_slot(symbols, start)
     if prev is not None and slot <= prev:
         slot = prev + timedelta(seconds=step)

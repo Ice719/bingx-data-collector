@@ -1,4 +1,4 @@
-# launchd 排程（正式排程器；GH Actions 僅手動備援）
+# launchd 排程（**已退役 2026-12-08**：改由 fly.io VM 為唯一寫入者，見 deploy/fly/。以下僅存檔）
 
 **必須從 `~/bdc-runner/bingx-data-collector` 這個專用 clone 執行，不能用 `~/Documents` 下的工作副本。**
 macOS TCC 不准 launchd 代理讀 `~/Documents`（實測 `zsh: can't open input file` → exit 127，2026-12-04 18:00 OI 首發因此失敗）。

@@ -78,6 +78,12 @@ def seg(ts: str) -> str:
     return "pre_open" if m < 0 else "0-15m" if m < 15 else "15-60m" if m < 60 else "60m+"
 
 
+def in_window(ts: str) -> bool:
+    t = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(ET)
+    m = (t.hour * 60 + t.minute) - (9 * 60 + 30)
+    return -5 <= m < 85
+
+
 def q(xs, p):
     return round(xs[min(len(xs) - 1, int(p * len(xs)))], 3) if xs else None
 
@@ -95,6 +101,8 @@ def main():
             continue
         rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
         rows = [r for r in rows if r.get("kind") == "depth" and str(r.get("run_id") or "").startswith(a.run_id_prefix)]
+        # 只算排程視窗 09:25–10:55 ET 內的列（排除手動/測試觸發的視窗外列，例如 VM 驗收時的 --now 測試）
+        rows = [r for r in rows if in_window(r["sched_tick_utc"])]
         ok = [r for r in rows if r["ok"]]
         sym = {"n_rows": len(rows), "n_ok": len(ok), "fail_rate": round(1 - len(ok) / len(rows), 4) if rows else None,
                "mid_median": q(sorted(r["mid"] for r in ok), 0.5)}

@@ -1,0 +1,21 @@
+# bingx-data-collector 排程 VM（唯一寫入者）。沒有 [http_service] → 不會被 auto-stop；restart=always。
+app = "bdc-collector"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  TZ = "UTC"
+  BDC_TRIGGER = "vm"
+
+[[mounts]]
+  source = "bdc_data"
+  destination = "/data"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

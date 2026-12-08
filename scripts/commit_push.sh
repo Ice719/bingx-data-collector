@@ -12,6 +12,14 @@ for _ in $(seq 1 300); do
   if [ -f "$GL/pid" ] && ! kill -0 "$(cat "$GL/pid" 2>/dev/null)" 2>/dev/null; then rm -rf "$GL"; continue; fi
   sleep 2
 done
+# 自癒：上一輪若留下卡住的 rebase（2026-12-04 事件：rebase 中途 commit 的資料在 abort 時被丟成 dangling），
+# 先把 rebase 期間的工作樹另存成 stash 再 abort，避免在 rebase 狀態下繼續 commit。
+GD="$(git rev-parse --git-dir)"
+if [ -d "$GD/rebase-merge" ] || [ -d "$GD/rebase-apply" ]; then
+  echo "::warning::stale rebase found → stash worktree + abort"
+  git stash push -q -m "bdc-stale-rebase-$(date -u +%FT%TZ)" -- data 2>/dev/null || true
+  git rebase --abort 2>/dev/null || rm -rf "$GD/rebase-merge" "$GD/rebase-apply"
+fi
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

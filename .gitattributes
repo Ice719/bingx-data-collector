@@ -1,0 +1,2 @@
+# 收集器的 jsonl 都是只追加：rebase/merge 衝突時兩邊的行都保留（2026-12-04 GH/launchd 雙寫 → rebase 卡死事件）
+data/**/*.jsonl merge=union

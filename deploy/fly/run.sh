@@ -24,6 +24,8 @@ bash scripts/commit_push.sh --pull-only || echo "WARN git pull failed"
 python3 "collectors/$C.py" "$@"
 rc=$?
 echo "collector rc=$rc"
+# 每晚盤口報告落 repo（2026-12-09 裁決）；邏輯在 repo 腳本內，git pull 即更新。
+if [ "$C" = "us_open_book" ]; then bash scripts/session_report.sh "$BDC_RUN_ID" || true; fi
 bash scripts/commit_push.sh "data($C): $BDC_RUN_ID [rc=$rc]"
 # 健康檢查告警出口（條件不變：health rc≠0 即紅燈）。HC_PING_URL_BDC_HEALTH 設了才用（healthchecks.io）。
 if [ "$C" = "health" ] && [ -n "${HC_PING_URL_BDC_HEALTH:-}" ]; then

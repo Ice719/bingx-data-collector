@@ -25,7 +25,7 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 fi
 if [ "$msg" = "--pull-only" ]; then git pull --rebase --autostash -q origin main; exit $?; fi
-git add data
+git add data $( [ -d reports ] && echo reports )
 if git diff --cached --quiet; then
   echo "nothing to commit"
   exit 0

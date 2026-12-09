@@ -2151,3 +2151,4 @@
 {"v":1,"symbol":"ETH-USDT","fundingTime":1796688000000,"funding_utc":"2026-12-08T00:00:00.000Z","funding_rate":1.5e-05,"mark_price":1442.3,"fetched_utc":"2026-12-08T08:10:25.375Z","run_id":"launchd-20261208T081001Z-funding"}
 {"v":1,"symbol":"ETH-USDT","fundingTime":1796716800000,"funding_utc":"2026-12-08T08:00:00.000Z","funding_rate":1.6e-05,"mark_price":1441.39,"fetched_utc":"2026-12-08T08:10:25.375Z","run_id":"launchd-20261208T081001Z-funding"}
 {"v":1,"symbol":"ETH-USDT","fundingTime":1796745600000,"funding_utc":"2026-12-08T16:00:00.000Z","funding_rate":5e-05,"mark_price":1411.42,"fetched_utc":"2026-12-08T16:10:23.061Z","run_id":"vm-20261208T161001Z-funding"}
+{"v":1,"symbol":"ETH-USDT","fundingTime":1796774400000,"funding_utc":"2026-12-09T00:00:00.000Z","funding_rate":4.7e-05,"mark_price":1428.6,"fetched_utc":"2026-12-09T00:10:26.847Z","run_id":"vm-20261209T001001Z-funding"}

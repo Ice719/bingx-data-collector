@@ -132,6 +132,9 @@ def check_book(now: datetime) -> list[dict]:
 def check_alt_book(now: datetime) -> list[dict]:
     ss = [r for r in read_jsonl(DATA / "alt_book" / "_sessions.jsonl")
           if r.get("status") == "completed" and not r.get("simulated") and _ts(r["finished_utc"]) <= now]
+    if not (DATA / "alt_book" / "_sessions.jsonl").exists():
+        # 啟用前（sched.py 需 fly deploy 才生效）不判；第一次採樣後起全部檢查生效
+        return [{"check": "alt_book.not_started", "value": None, "pass": True, "note": "no _sessions.jsonl yet (pending deploy)"}]
     if not ss:
         return [{"check": "alt_book.last_session_freshness", "value": None, "limit": CHECKS["alt_book_max_session_age_h"],
                  "pass": False, "note": "no completed session"}]

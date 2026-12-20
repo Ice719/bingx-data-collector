@@ -99,3 +99,35 @@ class TestHealth(unittest.TestCase):
             self.assertFalse(stale["oi.BTC-USDT.freshness"])
             del os.environ["BDC_DATA_DIR"]
             importlib.reload(bdc.store); importlib.reload(h)
+
+
+class TestAltBook(unittest.TestCase):
+    class _C:
+        def __init__(self, fails):
+            self.fails = fails
+
+        def depth(self, sym, n):
+            if self.fails > 0:
+                self.fails -= 1
+                raise ValueError("boom")
+            return {"T": 1, "bids": [[99.0, 10.0], [98.0, 100.0]], "asks": [[101.0, 10.0], [102.0, 100.0]]}
+
+    def test_retry_then_ok_and_explicit_fail(self):
+        from collectors.alt_book import fetch
+        r = fetch(self._C(1), "X-USDT", {"symbol": "X-USDT"}, 0)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["attempt"], 2)
+        self.assertIsNotNone(r["eff_spread_bps_1000"])
+        r = fetch(self._C(2), "X-USDT", {"symbol": "X-USDT"}, 0)
+        self.assertFalse(r["ok"])
+        self.assertIn("boom", r["error"]["msg"])
+
+    def test_schedule_slots(self):
+        import importlib.util
+        from datetime import datetime, timezone
+        spec = importlib.util.spec_from_file_location("sched", Path(__file__).resolve().parent.parent / "deploy" / "fly" / "sched.py")
+        sched = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sched)
+        fired = [(h, m) for h in range(24) for m in range(60)
+                 for c, a in sched.due(datetime(2026, 12, 21, h, m, tzinfo=timezone.utc)) if c == "alt_book"]
+        self.assertEqual(fired, [(2, 30), (9, 30), (15, 0), (21, 30)])

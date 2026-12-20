@@ -18,5 +18,28 @@
     "NCSKAAPL2USD-USDT",
     "NCSKMETA2USD-USDT",
     "NCCOGOLD2USD-USDT"
-  ]
+  ],
+  "alt_book": [
+    "BTC-USDT",
+    "ETH-USDT",
+    "ZEC-USDT",
+    "SOL-USDT",
+    "XRP-USDT",
+    "HYPE-USDT",
+    "NEAR-USDT",
+    "1000PEPE-USDT",
+    "EVAA-USDT",
+    "DOGE-USDT",
+    "BNB-USDT",
+    "UNI-USDT",
+    "ENA-USDT",
+    "AKE-USDT",
+    "SUI-USDT",
+    "ADA-USDT",
+    "LINK-USDT",
+    "WLD-USDT",
+    "PUMP-USDT",
+    "AAVE-USDT"
+  ],
+  "_doc_alt_book": "S-XS1 point-in-time 宇宙（strategy-research data/binance_um_1d/universe_pit_top20.json）2026-12 名單的 BingX 對映（20/20 exact）。宇宙每月首日更新 → 本清單需同步手動更新並 commit。"
 }

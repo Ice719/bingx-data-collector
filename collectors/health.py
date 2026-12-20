@@ -4,6 +4,7 @@
 - oi（長跑式）：每檔最新成功列的新鮮度；24h 錯誤率；24h 排程 run 數 ≥10 **且** 每檔 24h 成功樣本 ≥200（雙門檻）。
 - funding：每檔最新成功快照的新鮮度；歷史紀錄最新結算時間的新鮮度。
 - us_open_book：最近一場錄製（data/book_depth/_sessions.jsonl）的新鮮度與各檔失敗率。
+- alt_book：最近一次採樣（data/alt_book/_sessions.jsonl）的新鮮度、過去 24h 採樣次數、24h 失敗率。
 - crash：過去 24h 收集器崩潰次數（data/_errors/*/ 中 kind=crash）。
 故障演練列（simulated=true）不計入錯誤率。
 
@@ -38,6 +39,9 @@ CHECKS = {
     "funding_history_max_age_h": 12,
     "book_max_session_age_h": 96,  # 週末/假日 + 週一延遲
     "book_max_fail_rate": 0.05,
+    "alt_book_max_session_age_h": 8,     # 4 個 UTC 時點，最大間隔 7h
+    "alt_book_min_sessions_24h": 3,      # 理論 4 次/天；容忍漏 1 次
+    "alt_book_max_fail_rate_24h": 0.05,
     "max_crashes_24h": 3,
 }
 
@@ -125,10 +129,29 @@ def check_book(now: datetime) -> list[dict]:
     return out
 
 
+def check_alt_book(now: datetime) -> list[dict]:
+    ss = [r for r in read_jsonl(DATA / "alt_book" / "_sessions.jsonl")
+          if r.get("status") == "completed" and not r.get("simulated") and _ts(r["finished_utc"]) <= now]
+    if not ss:
+        return [{"check": "alt_book.last_session_freshness", "value": None, "limit": CHECKS["alt_book_max_session_age_h"],
+                 "pass": False, "note": "no completed session"}]
+    last = max(ss, key=lambda r: r["finished_utc"])
+    age_h = (now - _ts(last["finished_utc"])).total_seconds() / 3600
+    day = [r for r in ss if _ts(r["finished_utc"]) >= now - timedelta(hours=24)]
+    n, bad = sum(r["n_symbols"] for r in day), sum(r["n_fail"] for r in day)
+    rate = bad / n if n else 1.0
+    return [{"check": "alt_book.last_session_freshness", "value": round(age_h, 2), "unit": "h", "slot": last["slot"],
+             "limit": CHECKS["alt_book_max_session_age_h"], "pass": age_h <= CHECKS["alt_book_max_session_age_h"]},
+            {"check": "alt_book.sessions_24h", "value": len(day), "limit": CHECKS["alt_book_min_sessions_24h"],
+             "pass": len(day) >= CHECKS["alt_book_min_sessions_24h"]},
+            {"check": "alt_book.fail_rate_24h", "value": round(rate, 4), "limit": CHECKS["alt_book_max_fail_rate_24h"],
+             "pass": rate <= CHECKS["alt_book_max_fail_rate_24h"]}]
+
+
 def check_crashes(now: datetime) -> list[dict]:
     since = now - timedelta(hours=24)
     n = 0
-    for c in ("oi_snapshot", "funding", "us_open_book"):
+    for c in ("oi_snapshot", "funding", "us_open_book", "alt_book"):
         for m in _months(now):
             n += sum(1 for r in read_jsonl(DATA / "_errors" / c / f"{m}.jsonl")
                      if r.get("kind") == "crash" and not r.get("simulated")
@@ -146,7 +169,7 @@ def main() -> int:
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     results = []
-    for fn in (check_oi, check_funding, check_book, check_crashes):
+    for fn in (check_oi, check_funding, check_book, check_alt_book, check_crashes):
         try:
             results += fn(now)
         except Exception as exc:  # noqa: BLE001 — 健康檢查自己壞了也必須紅燈

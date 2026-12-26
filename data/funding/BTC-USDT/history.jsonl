@@ -4213,3 +4213,4 @@
 {"v":1,"symbol":"BTC-USDT","fundingTime":1798156800000,"funding_utc":"2026-12-25T00:00:00.000Z","funding_rate":7.4e-05,"mark_price":49185.9,"fetched_utc":"2026-12-25T00:10:04.001Z","run_id":"vm-20261225T001001Z-funding"}
 {"v":1,"symbol":"BTC-USDT","fundingTime":1798185600000,"funding_utc":"2026-12-25T08:00:00.000Z","funding_rate":0.0001,"mark_price":49816.2,"fetched_utc":"2026-12-25T08:10:03.835Z","run_id":"vm-20261225T081001Z-funding"}
 {"v":1,"symbol":"BTC-USDT","fundingTime":1798214400000,"funding_utc":"2026-12-25T16:00:00.000Z","funding_rate":0.0001,"mark_price":49445.0,"fetched_utc":"2026-12-25T16:10:04.370Z","run_id":"vm-20261225T161002Z-funding"}
+{"v":1,"symbol":"BTC-USDT","fundingTime":1798243200000,"funding_utc":"2026-12-26T00:00:00.000Z","funding_rate":7.1e-05,"mark_price":49882.4,"fetched_utc":"2026-12-26T00:10:03.409Z","run_id":"vm-20261226T001001Z-funding"}

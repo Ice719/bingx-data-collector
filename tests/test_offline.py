@@ -150,3 +150,37 @@ class TestTripwire(unittest.TestCase):
         for k in ("TG_BOT_TOKEN", "TG_CHAT_ID"):
             os.environ.pop(k, None)
         self.assertFalse(send_tg("x"))
+
+
+class TestRunTimeout(unittest.TestCase):
+    """deploy/fly/run.sh 硬性超時（2026-12-27）：掛起的收集器在槽長到時被 kill、記 TIMEOUT_KILL、釋放單例鎖，下一槽正常啟動。
+    需要 GNU coreutils `timeout`（VM 映像 python:3.14-slim 內建）；本機沒有則 skip——以 docker 跑同映像驗證。"""
+
+    def test_hang_is_killed_and_next_slot_runs(self):
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+        if not shutil.which("timeout"):
+            self.skipTest("GNU timeout not available (run inside python:3.14-slim)")
+        root = Path(tempfile.mkdtemp())
+        repo = root / "repo"
+        (repo / "collectors").mkdir(parents=True)
+        (repo / "collectors" / "hang.py").write_text("import time\nwhile True:\n    time.sleep(1)\n")
+        run_sh = Path(__file__).resolve().parent.parent / "deploy" / "fly" / "run.sh"
+        env = {**os.environ, "BDC_ROOT": str(root), "BDC_SKIP_GIT": "1", "BDC_MAX_S": "2"}
+        p1 = subprocess.run(["bash", str(run_sh), "hang"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("TIMEOUT_KILL hang", p1.stdout)
+        runs = list((repo / "data" / "_runs" / "hang").glob("*.jsonl"))
+        self.assertTrue(runs)
+        row = json.loads(runs[0].read_text().splitlines()[-1])
+        self.assertEqual(row["status"], "TIMEOUT_KILL")
+        errs = list((repo / "data" / "_errors" / "hang").glob("*.jsonl"))
+        self.assertEqual(json.loads(errs[0].read_text().splitlines()[-1])["kind"], "timeout_kill")
+        self.assertFalse((root / "locks" / "hang").exists())                 # 鎖已釋放
+        # 下一槽：同一收集器（這次正常結束）必須真的啟動，而不是 "already running → skip"
+        (repo / "collectors" / "hang.py").write_text("print('ran ok')\n")
+        p2 = subprocess.run(["bash", str(run_sh), "hang"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotIn("already running", p2.stdout)
+        self.assertIn("ran ok", p2.stdout)
+        self.assertIn("collector rc=0", p2.stdout)

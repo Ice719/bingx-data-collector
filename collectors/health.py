@@ -6,7 +6,7 @@
 - us_open_book：最近一場錄製（data/book_depth/_sessions.jsonl）的新鮮度與各檔失敗率。
 - funding_tripwire（CC1b）：最近一次每日計算的新鮮度；絆線已觸發但 TG 未送出（alert_pending_no_tg）→ 紅燈（告警不可靜默）。
 - alt_book：最近一次採樣（data/alt_book/_sessions.jsonl）的新鮮度、過去 24h 採樣次數、24h 失敗率。
-- crash：過去 24h 收集器崩潰次數（data/_errors/*/ 中 kind=crash）。
+- crash：過去 24h 收集器崩潰次數（data/_errors/*/ 中 kind=crash 或 timeout_kill——run.sh 硬性超時 kill，2026-12-27 起）。
 故障演練列（simulated=true）不計入錯誤率。
 
 輸出：
@@ -174,7 +174,7 @@ def check_crashes(now: datetime) -> list[dict]:
     for c in ("oi_snapshot", "funding", "us_open_book", "alt_book", "funding_tripwire"):
         for m in _months(now):
             n += sum(1 for r in read_jsonl(DATA / "_errors" / c / f"{m}.jsonl")
-                     if r.get("kind") == "crash" and not r.get("simulated")
+                     if r.get("kind") in ("crash", "timeout_kill") and not r.get("simulated")
                      and since <= _ts(r["recorded_utc"]) <= now)
     return [{"check": "collectors.crashes_24h", "value": n, "limit": CHECKS["max_crashes_24h"],
              "pass": n <= CHECKS["max_crashes_24h"]}]

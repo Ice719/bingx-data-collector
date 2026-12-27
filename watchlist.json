@@ -22,8 +22,8 @@
   "alt_book": [
     "BTC-USDT",
     "ETH-USDT",
-    "ZEC-USDT",
     "SOL-USDT",
+    "ZEC-USDT",
     "XRP-USDT",
     "HYPE-USDT",
     "NEAR-USDT",
@@ -32,14 +32,7 @@
     "DOGE-USDT",
     "BNB-USDT",
     "UNI-USDT",
-    "ENA-USDT",
-    "AKE-USDT",
-    "SUI-USDT",
-    "ADA-USDT",
-    "LINK-USDT",
-    "WLD-USDT",
-    "PUMP-USDT",
-    "AAVE-USDT"
+    "ENA-USDT"
   ],
-  "_doc_alt_book": "S-XS1 point-in-time 宇宙（strategy-research data/binance_um_1d/universe_pit_top20.json）2026-12 名單的 BingX 對映（20/20 exact）。宇宙每月首日更新 → 本清單需同步手動更新並 commit。"
+  "_doc_alt_book": "2026-12-27 瘦身（擁有者指示）：BTC/ETH/SOL + 其餘流動性前 10（幣安 2026-12 PIT 排名 30 日中位成交額，BingX 皆 exact 對映）。S-XS1 已 G2 FAIL；本清單供後續山寨候選實測滑價用，不再隨 S-XS1 宇宙月更。部署待 fly login。"
 }

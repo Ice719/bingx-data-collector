@@ -7,6 +7,7 @@
   oi_snapshot   偶數整點（每次長跑 120 分）
   funding       00:10、08:10、16:10 UTC
   health        17:10 UTC（= 台北 01:10，頻率照舊）
+  funding_tripwire 00:20 UTC 每日（CC1b 絆線，2026-12-27 起）
   alt_book      02:30 asia、09:30 europe、15:00 us、21:30 late（UTC；S-XS1 宇宙山寨盤口，2026-12-20 起）
 只用標準庫；每分鐘對齊一次，命中就以背景行程跑 run.sh（單例鎖在 run.sh 內）。重啟期間錯過的觸發不補跑。
 """
@@ -23,6 +24,7 @@ JOBS = [
     ("oi_snapshot", ["--duration-min", "120"], 0, set(range(0, 24, 2)), None),
     ("funding", [], 10, {0, 8, 16}, None),
     ("health", [], 10, {17}, None),
+    ("funding_tripwire", [], 20, {0}, None),
     ("alt_book", ["--slot", "asia"], 30, {2}, None),
     ("alt_book", ["--slot", "europe"], 30, {9}, None),
     ("alt_book", ["--slot", "us"], 0, {15}, None),

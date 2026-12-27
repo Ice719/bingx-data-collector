@@ -4,6 +4,7 @@
 - oi（長跑式）：每檔最新成功列的新鮮度；24h 錯誤率；24h 排程 run 數 ≥10 **且** 每檔 24h 成功樣本 ≥200（雙門檻）。
 - funding：每檔最新成功快照的新鮮度；歷史紀錄最新結算時間的新鮮度。
 - us_open_book：最近一場錄製（data/book_depth/_sessions.jsonl）的新鮮度與各檔失敗率。
+- funding_tripwire（CC1b）：最近一次每日計算的新鮮度；絆線已觸發但 TG 未送出（alert_pending_no_tg）→ 紅燈（告警不可靜默）。
 - alt_book：最近一次採樣（data/alt_book/_sessions.jsonl）的新鮮度、過去 24h 採樣次數、24h 失敗率。
 - crash：過去 24h 收集器崩潰次數（data/_errors/*/ 中 kind=crash）。
 故障演練列（simulated=true）不計入錯誤率。
@@ -42,6 +43,7 @@ CHECKS = {
     "alt_book_max_session_age_h": 8,     # 4 個 UTC 時點，最大間隔 7h
     "alt_book_min_sessions_24h": 3,      # 理論 4 次/天；容忍漏 1 次
     "alt_book_max_fail_rate_24h": 0.05,
+    "tripwire_max_age_h": 30,
     "max_crashes_24h": 3,
 }
 
@@ -151,10 +153,25 @@ def check_alt_book(now: datetime) -> list[dict]:
              "pass": rate <= CHECKS["alt_book_max_fail_rate_24h"]}]
 
 
+def check_tripwire(now: datetime) -> list[dict]:
+    sp = DATA / "funding_tripwire" / "state.json"
+    if not sp.exists():
+        return [{"check": "tripwire.not_started", "value": None, "pass": True, "note": "no state yet (pending deploy)"}]
+    st = json.loads(sp.read_text())
+    rows = read_jsonl(DATA / "funding_tripwire" / "daily.jsonl")
+    last = max((_ts(r["checked_utc"]) for r in rows), default=None)
+    age = (now - last).total_seconds() / 3600 if last else None
+    return [{"check": "tripwire.freshness", "value": round(age, 1) if age is not None else None, "unit": "h",
+             "limit": CHECKS["tripwire_max_age_h"], "pass": age is not None and age <= CHECKS["tripwire_max_age_h"]},
+            {"check": "tripwire.cc1b_alert_delivered", "value": st.get("status", "not_fired"),
+             "pass": st.get("status") != "alert_pending_no_tg",
+             "note": "CC1b 已觸發但 TG 未設定：設 fly secrets TG_BOT_TOKEN/TG_CHAT_ID 或手動確認" if st.get("status") == "alert_pending_no_tg" else ""}]
+
+
 def check_crashes(now: datetime) -> list[dict]:
     since = now - timedelta(hours=24)
     n = 0
-    for c in ("oi_snapshot", "funding", "us_open_book", "alt_book"):
+    for c in ("oi_snapshot", "funding", "us_open_book", "alt_book", "funding_tripwire"):
         for m in _months(now):
             n += sum(1 for r in read_jsonl(DATA / "_errors" / c / f"{m}.jsonl")
                      if r.get("kind") == "crash" and not r.get("simulated")
@@ -172,7 +189,7 @@ def main() -> int:
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     results = []
-    for fn in (check_oi, check_funding, check_book, check_alt_book, check_crashes):
+    for fn in (check_oi, check_funding, check_book, check_alt_book, check_tripwire, check_crashes):
         try:
             results += fn(now)
         except Exception as exc:  # noqa: BLE001 — 健康檢查自己壞了也必須紅燈

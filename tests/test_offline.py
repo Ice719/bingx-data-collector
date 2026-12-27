@@ -131,3 +131,22 @@ class TestAltBook(unittest.TestCase):
         fired = [(h, m) for h in range(24) for m in range(60)
                  for c, a in sched.due(datetime(2026, 12, 21, h, m, tzinfo=timezone.utc)) if c == "alt_book"]
         self.assertEqual(fired, [(2, 30), (9, 30), (15, 0), (21, 30)])
+
+
+class TestTripwire(unittest.TestCase):
+    def test_streak_and_gap(self):
+        from datetime import date
+        from collectors.funding_tripwire import streak_days
+        rows = [{"date": f"2027-01-{d:02d}", "median30_bps": v} for d, v in
+                [(1, 3.0), (2, 3.0), (3, 2.4), (4, 2.6), (5, 2.6), (6, 2.6), (7, 2.6), (8, 2.6), (9, 2.6), (10, 2.6)]]
+        self.assertEqual(streak_days(rows, date(2027, 1, 10)), 7)
+        self.assertEqual(streak_days(rows, date(2027, 1, 11)), 0)                 # 今天沒資料
+        rows2 = [r for r in rows if r["date"] != "2027-01-07"]
+        self.assertEqual(streak_days(rows2, date(2027, 1, 10)), 3)               # 缺一天即中斷
+
+    def test_no_tg_env_returns_false(self):
+        import os
+        from collectors.funding_tripwire import send_tg
+        for k in ("TG_BOT_TOKEN", "TG_CHAT_ID"):
+            os.environ.pop(k, None)
+        self.assertFalse(send_tg("x"))

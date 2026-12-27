@@ -2,7 +2,7 @@
 # VM 上的收集器包裝：單例鎖 → pull（經 commit_push 的 repo 級 git 鎖）→ 執行收集器（BDC_COMMIT=1：長跑中途 partial commit）→ commit+push。
 #   run.sh <collector> [collector args...]
 # 日誌：/data/logs/<collector>.log 與機器 stdout（fly logs）。
-# 2026-12-27 硬性超時（擁有者指示，起因：OI 08:00 槽疑似掛起、未推送）：收集器執行超過該槽長度即 kill（TERM，30 秒後 KILL），
+# 2026-12-27 硬性超時（擁有者指示）。註：觸發本項的「OI 08:00 槽未推送」事後查明不是掛起，而是 09:39 UTC 的 deploy 重啟中斷了該 run（fly logs）；超時包裝仍保留作為掛起防線：收集器執行超過該槽長度即 kill（TERM，30 秒後 KILL），
 #   記 TIMEOUT_KILL 到日誌、data/_runs/<collector>/<YYYY-MM>.jsonl（run manifest）與 data/_errors/<collector>/（health 計入），
 #   然後照常 commit 已落地的資料並釋放單例鎖 → 掛起永不吞噬後續槽位。git pull/push 也各自限時。
 # 測試用環境變數：BDC_ROOT（預設 /data）、BDC_SKIP_GIT=1（略過 pull/commit）、BDC_MAX_S（覆寫上限秒數）。

@@ -152,6 +152,42 @@ class TestTripwire(unittest.TestCase):
         self.assertFalse(send_tg("x"))
 
 
+class TestSchedulerStartupRecord(unittest.TestCase):
+    """deploy/fly/sched.py 開機啟動記錄（2026-12-27）：重啟前仍持鎖的 run 記為 INTERRUPTED_BY_RESTART，啟動列含 machine/release version，鎖被清。"""
+
+    def test_startup_record_logs_interrupted_runs(self):
+        import importlib.util
+        import json
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / "locks" / "oi_snapshot").mkdir(parents=True)
+        (root / "locks" / "oi_snapshot" / "pid").write_text("603\n")
+        (root / "repo" / "data").mkdir(parents=True)
+        os.environ.update({"FLY_MACHINE_ID": "m-test", "FLY_MACHINE_VERSION": "01TESTVER", "FLY_IMAGE_REF": "img:test"})
+        try:
+            spec = importlib.util.spec_from_file_location("sched", Path(__file__).resolve().parent.parent / "deploy" / "fly" / "sched.py")
+            sched = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(sched)
+            now = datetime(2026, 12, 27, 16, 3, 37, tzinfo=timezone.utc)
+            row = sched.startup_record(root, now, release_version=4)
+        finally:
+            for k in ("FLY_MACHINE_ID", "FLY_MACHINE_VERSION", "FLY_IMAGE_REF"):
+                os.environ.pop(k, None)
+        self.assertEqual(row["release_version"], 4)
+        self.assertEqual(row["machine_version"], "01TESTVER")
+        self.assertEqual([i["collector"] for i in row["interrupted"]], ["oi_snapshot"])
+        srow = json.loads((root / "repo" / "data" / "_runs" / "_scheduler" / "2026-12.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(srow["kind"], "scheduler_start")
+        self.assertEqual(srow["started_utc"], "2026-12-27T16:03:37Z")
+        crow = json.loads((root / "repo" / "data" / "_runs" / "oi_snapshot" / "2026-12.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(crow["status"], "INTERRUPTED_BY_RESTART")
+        self.assertEqual(crow["trigger"], "restart")                      # health 不算排程 run
+        self.assertEqual(list((root / "locks").iterdir()), [])            # 鎖已清
+        # 乾淨開機：無中斷
+        row2 = sched.startup_record(root, now, release_version=None)
+        self.assertEqual(row2["interrupted"], [])
+
+
 class TestRunTimeout(unittest.TestCase):
     """deploy/fly/run.sh 硬性超時（2026-12-27）：掛起的收集器在槽長到時被 kill、記 TIMEOUT_KILL、釋放單例鎖，下一槽正常啟動。
     需要 GNU coreutils `timeout`（VM 映像 python:3.14-slim 內建）；本機沒有則 skip——以 docker 跑同映像驗證。"""

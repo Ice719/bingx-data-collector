@@ -18,5 +18,5 @@ git config user.name "bdc-vm"
 git config user.email "bdc-vm@users.noreply.github.com"
 git config pull.rebase true
 mkdir -p /data/logs /data/locks
-rm -rf /data/locks/*            # 重開機後舊行程必然已死
+# 舊鎖不在這裡清：sched.py 開機時先據以記錄「被重啟中斷的 run」再清（2026-12-27）。
 exec python3 -u /app/sched.py

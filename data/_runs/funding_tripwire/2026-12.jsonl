@@ -1,0 +1,1 @@
+{"v":1,"collector":"funding_tripwire","trigger":"vm","run_id":"vm-20261228T002001Z-funding_tripwire","cron":null,"sched_slot_utc":null,"run_created_utc":null,"started_utc":"2026-12-28T00:20:03.716Z","finished_utc":"2026-12-28T00:20:08.386Z","meta_errors":[],"status":"completed","median30_bps":0.6799999999999999,"streak_days":0,"fired":false,"n_errors":0}

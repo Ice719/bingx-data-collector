@@ -1,0 +1,1 @@
+{"v":1,"collector":"alt_book","trigger":"vm","run_id":"vm-20270101T023001Z-alt_book","cron":null,"sched_slot_utc":null,"run_created_utc":null,"started_utc":"2027-01-01T02:30:03.968Z","finished_utc":"2027-01-01T02:30:16.064Z","meta_errors":[],"status":"completed","slot":"asia","simulated":false,"start_utc":"2027-01-01T02:30:03.968Z","n_symbols":13,"n_fail":0}
